@@ -32,6 +32,8 @@ class Application(Gtk.Application):
         shortcuts = Gtk.AccelGroup()
         host.add_accel_group(shortcuts)
         for control, accel in (
+            (view.position_button, "<Primary>1"),
+            (view.clock_button, "<Primary>2"),
             (view.mark_button, "<Primary>d"),
             (view.zoom_in, "<Primary>plus"),
             (view.zoom_in, "<Primary>equal"),

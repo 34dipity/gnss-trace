@@ -7,8 +7,9 @@ import cairo
 
 from gnss.atlas import archive_path
 from gnss.basemap import Basemap, Frame
+from gnss.clocks import ClockView
 from gnss.demo import Demo
-from gnss.gtk import Gdk, Gtk
+from gnss.gtk import BLANK, HORIZONTAL, VERTICAL, Gdk, Gtk, label, metric, plot
 from gnss.plots import draw_signals, draw_sky, draw_track, satellite_id, signal_height
 from gnss.receiver import Phase, Receiver, clock
 from gnss.session import Point, offset, save_track
@@ -21,10 +22,6 @@ from gnss.viewport import (
     recent,
     scatter,
 )
-
-HORIZONTAL = Gtk.Orientation.HORIZONTAL
-VERTICAL = Gtk.Orientation.VERTICAL
-BLANK = "—"
 
 
 def install_style() -> None:
@@ -40,12 +37,6 @@ def install_style() -> None:
     )
 
 
-def _label(text: str, style: str = "count") -> Gtk.Label:
-    label = Gtk.Label(label=text, xalign=0)
-    label.get_style_context().add_class(style)
-    return label
-
-
 def _button(label: str, icon: str, tooltip: str) -> Gtk.Button:
     button = Gtk.Button.new_with_mnemonic(label)
     button.set_image(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.BUTTON))
@@ -54,25 +45,9 @@ def _button(label: str, icon: str, tooltip: str) -> Gtk.Button:
     return button
 
 
-def _plot(name: str) -> Gtk.DrawingArea:
-    area = Gtk.DrawingArea()
-    area.set_hexpand(True)
-    area.get_accessible().set_name(name)
-    return area
-
-
-def _metric(metrics: Gtk.FlowBox, title: str) -> Gtk.Label:
-    column = Gtk.Box(orientation=VERTICAL, spacing=2)
-    value = _label(BLANK, "readout")
-    column.add(_label(title))
-    column.add(value)
-    metrics.add(column)
-    return value
-
-
 def _chart(title: str, area: Gtk.DrawingArea, note: Gtk.Label) -> Gtk.Box:
     group = Gtk.Box(orientation=VERTICAL, spacing=9)
-    group.add(_label(title, "heading"))
+    group.add(label(title, "heading"))
     group.pack_start(area, True, True, 0)
     note.set_line_wrap(True)
     group.add(note)
@@ -94,10 +69,10 @@ class Dashboard:
         paper.get_style_context().add_class("sheet")
         paper.pack_start(self.body, True, True, 0)
         self.root.add(paper)
-        self.title: Gtk.Label = _label("", "device")
-        self.status: Gtk.Label = _label("")
+        self.title: Gtk.Label = label("", "device")
+        self.status: Gtk.Label = label("")
         self.status.set_line_wrap(True)
-        self.notice: Gtk.Label = _label("")
+        self.notice: Gtk.Label = label("")
         self.notice.set_line_wrap(True)
         self.notice.set_no_show_all(True)
         self.header: Gtk.Box = Gtk.Box(spacing=12)
@@ -105,6 +80,22 @@ class Dashboard:
         heading.add(self.title)
         heading.add(self.status)
         self.header.pack_start(heading, True, True, 0)
+        modes = Gtk.Box(valign=Gtk.Align.CENTER, homogeneous=True)
+        modes.get_style_context().add_class("linked")
+        self.position_button = Gtk.RadioButton.new_with_mnemonic(None, "Positio_n")
+        self.clock_button = Gtk.RadioButton.new_with_mnemonic_from_widget(
+            self.position_button, "C_locks"
+        )
+        for control, icon, tip in (
+            (self.position_button, "find-location-symbolic", "Position (Ctrl+1)"),
+            (self.clock_button, "preferences-system-time-symbolic", "Clocks (Ctrl+2)"),
+        ):
+            control.set_mode(False)
+            control.set_image(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.BUTTON))
+            control.set_always_show_image(True)
+            control.set_tooltip_text(tip)
+            modes.add(control)
+        self.header.pack_start(modes, True, False, 0)
         self.actions: Gtk.Box = Gtk.Box(spacing=10, valign=Gtk.Align.CENTER)
         self.mark_button: Gtk.Button = _button(
             "_Mark",
@@ -130,6 +121,14 @@ class Dashboard:
         self.header.add(self.actions)
         self.body.add(self.header)
         self.body.add(self.notice)
+        self.pages = Gtk.Stack()
+        self.pages.set_homogeneous(False)
+        self.body.pack_start(self.pages, True, True, 0)
+        position = Gtk.Box(orientation=VERTICAL, spacing=12)
+        self.pages.add_named(position, "position")
+        self.clocks = ClockView(simulated=isinstance(source, Demo))
+        self.pages.add_named(self.clocks.root, "clocks")
+        self.clock_button.connect("toggled", self._switch)
 
         metrics = Gtk.FlowBox(
             selection_mode=Gtk.SelectionMode.NONE,
@@ -140,29 +139,29 @@ class Dashboard:
             row_spacing=8,
         )
         metrics.get_style_context().add_class("rule")
-        self.used: Gtk.Label = _metric(metrics, "Satellites used")
-        self.speed: Gtk.Label = _metric(metrics, "Ground speed")
-        self.altitude: Gtk.Label = _metric(metrics, "Altitude")
-        self.hdop: Gtk.Label = _metric(metrics, "HDOP")
-        self.distance: Gtk.Label = _metric(metrics, "From mark")
-        self.body.add(metrics)
+        self.used: Gtk.Label = metric(metrics, "Satellites used")
+        self.speed: Gtk.Label = metric(metrics, "Ground speed")
+        self.altitude: Gtk.Label = metric(metrics, "Altitude")
+        self.hdop: Gtk.Label = metric(metrics, "HDOP")
+        self.distance: Gtk.Label = metric(metrics, "From mark")
+        position.add(metrics)
         self.charts: Gtk.Box = Gtk.Box(homogeneous=True, spacing=24)
         self.charts.get_style_context().add_class("rule")
-        self.sky: Gtk.DrawingArea = _plot("Satellite sky")
-        self.trail: Gtk.DrawingArea = _plot("Position trail")
-        self.signals: Gtk.DrawingArea = _plot("Signal strength")
+        self.sky: Gtk.DrawingArea = plot("Satellite sky")
+        self.trail: Gtk.DrawingArea = plot("Position trail")
+        self.signals: Gtk.DrawingArea = plot("Signal strength")
         self.sky.connect("draw", self._draw_sky)
         self.trail.connect("draw", self._draw_track)
         self.signals.connect("draw", self._draw_signals)
         self.signals.connect("size-allocate", self._size_signals)
-        self.legend: Gtk.Label = _label("")
-        self.trail_note: Gtk.Label = _label("")
+        self.legend: Gtk.Label = label("")
+        self.trail_note: Gtk.Label = label("")
         self._points: tuple[Point, ...] = ()
         self._cloud: Scatter | None = None
         self.view = Viewport()
         self.map = Basemap(archive_path())
         self.root.connect("destroy", lambda *_: self.map.close())
-        self.map_note = _label("")
+        self.map_note = label("")
         self.map_note.set_line_wrap(True)
         self.trail.set_can_focus(True)
         self.trail.get_style_context().add_class("map")
@@ -204,23 +203,30 @@ class Dashboard:
         trail_group.add(self.map_note)
         self.charts.add(trail_group)
         self.charts.add(_chart("Satellite sky", self.sky, self.legend))
-        self.body.pack_start(self.charts, True, True, 0)
+        position.pack_start(self.charts, True, True, 0)
         self.signal_row: Gtk.Box = Gtk.Box(spacing=10)
         self.signal_row.get_style_context().add_class("rule")
-        self.signal_row.pack_start(_label("Signal strength", "heading"), True, True, 0)
-        self.strength: Gtk.Label = _label("")
+        self.signal_row.pack_start(label("Signal strength", "heading"), True, True, 0)
+        self.strength: Gtk.Label = label("")
         self.strength.set_line_wrap(True)
         self.signal_row.add(self.strength)
-        self.body.add(self.signal_row)
-        self.body.add(self.signals)
-        self.position: Gtk.Label = _label("")
+        position.add(self.signal_row)
+        position.add(self.signals)
+        self.position: Gtk.Label = label("")
         self.position.set_selectable(True)
         self.position.set_line_wrap(True)
         self.position.get_style_context().add_class("rule")
-        self.body.add(self.position)
+        position.add(self.position)
         self._font = 14.0
         self._width = 1024
         self.layout(1024)
+        self.refresh()
+
+    def _switch(self, button: Gtk.RadioButton) -> None:
+        self.pages.set_visible_child_name(
+            "clocks" if button.get_active() else "position"
+        )
+        self.root.get_vadjustment().set_value(0)
         self.refresh()
 
     def _resize(self, _widget: Gtk.Widget, rect: Gdk.Rectangle) -> None:
@@ -237,7 +243,8 @@ class Dashboard:
         self.body.set_margin_end(margin)
         self.body.set_margin_top(14)
         self.body.set_margin_bottom(14)
-        for group in (self.header, self.charts, self.signal_row):
+        self.header.set_orientation(VERTICAL if width < 61 * self._font else HORIZONTAL)
+        for group in (self.charts, self.signal_row):
             group.set_orientation(VERTICAL if narrow else HORIZONTAL)
         buttons_width = sum(
             b.get_preferred_width()[1] for b in self.actions.get_children()
@@ -246,6 +253,7 @@ class Dashboard:
             VERTICAL if width < buttons_width + 2 * margin + 36 else HORIZONTAL,
         )
         available = width - 2 * margin
+        self.clocks.layout(available, self._font)
         chart_width = available if narrow else (available - 24) / 2
         tools_width = sum(b.get_preferred_width()[1] for b in self.tools.get_children())
         self.tools.set_orientation(
@@ -409,6 +417,9 @@ class Dashboard:
     def refresh(self) -> None:
         self._connection()
         session = self.source.session
+        if self.clock_button.get_active():
+            self.clocks.refresh(session)
+            return
         fix, geo, mark = session.fix, session.readout, session.marked
         self.used.set_text(str(geo.used) if geo else BLANK)
         self.hdop.set_text(_number(geo.hdop if geo else None, digits=2))

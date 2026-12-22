@@ -233,6 +233,19 @@ class MessageTests(unittest.TestCase):
         self.assertEqual(stream.feed(sentence("GNVTG,1.0,T")), [])
         self.assertEqual(stream.rejected, 3)
 
+    def test_explicit_leap_second_is_skipped_without_relabeling_the_fix(self) -> None:
+        stream = Stream()
+        leap = RMC.replace("123519.10", "235960.50").replace("230394", "311216")
+        after = RMC.replace("123519.10", "000000.00").replace("230394", "010117")
+        self.assertEqual(stream.feed(sentence(leap)), [])
+        self.assertEqual(stream.rejected, 1)
+        messages = stream.feed(sentence(after))
+        self.assertEqual(len(messages), 1)
+        fix = messages[0]
+        if not isinstance(fix, Fix):
+            self.fail("Expected the first fix after midnight")
+        self.assertEqual(fix.utc, datetime(2017, 1, 1, tzinfo=UTC))
+
     def test_binary_noise_cannot_hide_the_next_complete_message(self) -> None:
         data = bytes(range(256)) * 4
         stream = Stream()

@@ -237,7 +237,13 @@ class SessionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 save_track(path, ())
             self.assertFalse(path.exists())
-            self.session.feed(packet(RMC, GGA, VOID, RMC.replace("19.10", "19.30")), 0)
+            received = datetime(2025, 5, 6, 6, 1, 3, tzinfo=UTC)
+            self.session.feed(
+                packet(RMC, GGA, VOID, RMC.replace("19.10", "19.30")),
+                0,
+                read_utc=received,
+            )
+            self.assertEqual(self.session.track[0].read_utc, received)
             save_track(path, tuple(self.session.track))
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
             # The exporter wrote the entire fixture in a private directory.
@@ -251,6 +257,7 @@ class SessionTests(unittest.TestCase):
             self.assertEqual(first.findtext(ns + "ele"), "545.4")
             self.assertEqual(first.findtext(ns + "time"), "1994-03-23T12:35:19.100Z")
             before = path.read_bytes()
+            self.assertNotIn(b"2025-05-06", before)
             with self.assertRaises(FileExistsError):
                 save_track(path, tuple(self.session.track)[1:])
             self.assertEqual(path.read_bytes(), before)

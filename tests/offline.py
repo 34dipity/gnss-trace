@@ -10,10 +10,22 @@ from threading import Event
 from gnss.atlas import archive_path, read_tile
 from gnss.basemap import Frame, render
 from gnss.demo import Demo
+from gnss.timing import load_leaps
 from gnss.viewport import Tile, Viewport
 
 
-class JapanMapTests(unittest.TestCase):
+class OfflineTests(unittest.TestCase):
+    def test_local_leap_seconds_cover_the_demo_fix(self) -> None:
+        table = load_leaps()
+        if table is None:
+            self.fail("Install the system leap second list from tzdata")
+        demo = Demo()
+        demo.start(0)
+        reading = table.gps(demo.session.track[-1].fix.utc)
+        if reading is None:
+            self.fail("The leap second list does not cover the demo date")
+        self.assertEqual((reading.offset, reading.week), (18, 2369))
+
     def test_demo_renders_without_opening_internet_sockets(self) -> None:
         tracer = shutil.which("strace")
         if not tracer:
@@ -41,7 +53,17 @@ class JapanMapTests(unittest.TestCase):
             families = set(re.findall(r"\bsocket\((\w+)", trace.read_text()))
             self.assertIn("AF_UNIX", families)
             self.assertFalse(families.intersection({"AF_INET", "AF_INET6"}))
-            for name in ("gnss-trace", "stationary", "idle", "narrow", "large-type"):
+            for name in (
+                "gnss-trace",
+                "stationary",
+                "idle",
+                "narrow",
+                "large-type",
+                "clocks",
+                "clocks-idle",
+                "clocks-narrow",
+                "clocks-large-type",
+            ):
                 self.assertTrue((Path(folder) / f"{name}.png").is_file())
 
     def test_tokyo_station_with_no_network(self) -> None:

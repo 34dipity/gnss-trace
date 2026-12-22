@@ -1,6 +1,7 @@
 import sys
 import unittest
 from collections.abc import Callable, Iterator
+from statistics import median
 
 from gi.repository import GLib
 
@@ -8,12 +9,17 @@ from gnss.atlas import CREDIT, archive_path
 from gnss.diagnose import summary
 from gnss.gtk import Gtk
 from gnss.receiver import Phase, Receiver, clock
+from gnss.timing import read_deltas
 from gnss_trace import Application
 
 
 def labels(widget: Gtk.Widget) -> Iterator[str]:
     if isinstance(widget, Gtk.Label):
         yield widget.get_text()
+    elif isinstance(widget, Gtk.Stack):
+        visible = widget.get_visible_child()
+        if visible:
+            yield from labels(visible)
     elif isinstance(widget, Gtk.Container):
         for child in widget.get_children():
             yield from labels(child)
@@ -65,6 +71,29 @@ class LiveReceiver(unittest.TestCase):
             press("<Primary>plus")
             ready(lambda: CREDIT in labels(window))
         sys.stdout.write(summary(link) + "\n")
+        press("<Primary>2")
+        self.assertIn("Japan Standard Time", labels(window))
+        self.assertNotIn("Satellite sky", labels(window))
+        count = len(sample.track)
+        ready(lambda: len(sample.track) >= count + 50)
+        self.assertTrue(any("UTC+09:00" in line for line in labels(window)))
+        self.assertTrue(
+            any(
+                line.endswith((" ms", " s", " µs"))
+                for line in labels(window)
+                if line.startswith(("+", "\N{MINUS SIGN}", "0."))
+            )
+        )
+        values = [value for _, value in read_deltas(sample.track)]
+        self.assertGreaterEqual(len(values), 50)
+        self.assertTrue(all(p.read_utc for p in sample.track))
+        sys.stdout.write(
+            f"Read minus fix in ms over {len(values)} fixes  "
+            f"min={min(values) / 1000:.1f}  median={median(values) / 1000:.1f}  "
+            f"max={max(values) / 1000:.1f}\n"
+        )
+        press("<Primary>1")
+        self.assertIn("Satellite sky", labels(window))
         press("<Primary>d")
         self.assertIsNotNone(sample.marked)
         self.assertIn("0.0 m", labels(window))
@@ -75,9 +104,13 @@ class LiveReceiver(unittest.TestCase):
         self.assertFalse(
             any("°" in label and "UTC" in label for label in labels(window))
         )
+        press("<Primary>2")
+        self.assertFalse(any("UTC+09:00" in line for line in labels(window)))
         press("<Primary><Shift>b")
         ready(lambda: len(sample.track) >= count + 20 and sample.geometry is not None)
         self.assertNotEqual(sample.track[-1].segment, sample.track[0].segment)
+        self.assertTrue(any("UTC+09:00" in line for line in labels(window)))
+        self.assertEqual(len(read_deltas(sample.track)), len(sample.track) - count)
         sys.stdout.write(summary(link) + "\n")
         window.destroy()
         self.assertEqual(link.phase, Phase.IDLE)

@@ -1,11 +1,12 @@
-"""Single-site substitutions for receiver, export, display, and map contracts."""
+"""Single-site substitutions for the receiver, export, map, and clocks."""
 
 EXTERNAL = {
     "__init__": "Package marker with no executable decisions",
-    "gtk": "Binding declarations exercised by native GTK startup tests",
 }
 SUITES = {
     "gnss_trace": "window",
+    "gtk": "window",
+    "clocks": "window",
     "basemap": "atlas",
     "demo": "plots",
     "diagnose": "receiver",
@@ -47,6 +48,8 @@ CASES = {
         ("self._pending + chunk", "chunk"),
     ],
     "session": [
+        ("self._locate(message, now, read_utc)", "self._locate(message, now, None)"),
+        ("iso = fix.utc.isoformat", "iso = (point.read_utc or fix.utc).isoformat"),
         ("key = part.system, part.signal_id", 'key = part.system, ""'),
         (
             "(sat.signal or 0) > (best[key].signal or 0)",
@@ -83,6 +86,28 @@ CASES = {
             "path.write_bytes(Path(output.name).read_bytes())",
         ),
     ],
+    "timing": [
+        ("timedelta(hours=9)", "timedelta(hours=-9)"),
+        ("tai_minus_utc - TAI_MINUS_GPS", "TAI_MINUS_GPS - tai_minus_utc"),
+        ("utc_us + offset", "utc_us - offset"),
+        ("offset * 1_000_000", "offset * 1000"),
+        ("total_us // WEEK_US", "(total_us // WEEK_US) % 1024"),
+        ("total_us % WEEK_US", "total_us % (WEEK_US - 1)"),
+        ("if expires is not None:", "if False:"),
+        ("second % 86400 or ", ""),
+        ("when <= last or", "when < last or"),
+        ("abs(tai - value) != 1", "abs(tai - value) > 2"),
+        ("expires <= changes[-1][0]", "expires < changes[-1][0]"),
+        ("table.offset(GPS_EPOCH) != 0", "False"),
+        ("GPS_EPOCH <= utc < self.expires", "utc < self.expires"),
+        ("utc < self.expires", "utc <= self.expires"),
+        ("if when <= utc:", "if when < utc:"),
+        ("gps_offset(tai)", "abs(gps_offset(tai))"),
+        ("p.read_utc - p.fix.utc", "p.fix.utc - p.read_utc"),
+        ("p.fix.utc - end.fix.utc", "end.fix.utc - p.fix.utc"),
+        ("p.segment == end.segment and ", ""),
+        ("or track[-1].read_utc is None", ""),
+    ],
     "viewport": [
         ("end - p.fix.utc >= WINDOW", "end - p.fix.utc > WINDOW"),
         ("19 * count - 1", "19 * count"),
@@ -106,6 +131,8 @@ CASES = {
         ("width * 0.3", "width * 0.1"),
     ],
     "receiver": [
+        ("self._watch_input(link)", "pass"),
+        ("read_utc=self._read_clock()", "read_utc=None"),
         ('device.get("Paired") is not True', 'not device.get("Paired")'),
         ("self._cancel is not cancel", "False"),
         ("self._attempt < 3", "self._attempt <= 3"),
@@ -132,12 +159,31 @@ CASES = {
         ("if not drawn:", "if False:"),
     ],
     "plots": [
+        ("stamp.hour % 12", "stamp.hour"),
+        ("stamp.minute + second", "stamp.minute"),
+        ("stamp.microsecond / 1_000_000", "0"),
+        ("cr.new_path()", "pass"),
+        ("first = math.floor", "first = math.ceil"),
+        ("last = math.ceil", "last = math.floor"),
         ("radius = 1 - elevation / 90", "radius = elevation / 90"),
         ("-radius * math.cos", "radius * math.cos"),
         ("desired = max(span / 5", "desired = max(span / 10"),
         ("if live:", "if False:"),
     ],
+    "gtk": [
+        ("area.get_accessible().set_name(name)", 'area.get_accessible().set_name("")'),
+    ],
+    "clocks": [
+        ("stamp.microsecond % 1000", "False"),
+        ("if fraction % 1000 else", "if False else"),
+        ("if us > 0 else", "if us < 0 else"),
+        ("values[-1]", "values[0]"),
+        ("median(values)", "max(values)"),
+        ("_timestamp(gps.time)", "_timestamp(utc)"),
+        ("read_deltas(session.track) if utc else ()", "read_deltas(session.track)"),
+    ],
     "window": [
+        ('"clocks" if button.get_active()', '"position" if button.get_active()'),
         ("self.source.session.mark()", "pass"),
         ("not selected or not fix", "not selected"),
         ("if stationary and session.fix", "if False"),
@@ -147,8 +193,12 @@ CASES = {
         ('f"used={geometry.used', 'f"{receiver.device.address} used={geometry.used'),
         ('f"rate={session.rate', 'f"{session.fix.latitude} rate={session.rate'),
     ],
-    "demo": [("t = index / 10", "t = index / 5")],
+    "demo": [
+        ("t = index / 10", "t = index / 5"),
+        ("milliseconds=lag", "milliseconds=-lag"),
+    ],
     "gnss_trace": [
-        ('"win.close", ["<Primary>w", "<Primary>q"]', '"win.close", ["<Primary>w"]')
+        ('(view.clock_button, "<Primary>2")', '(view.clock_button, "<Primary>3")'),
+        ('"win.close", ["<Primary>w", "<Primary>q"]', '"win.close", ["<Primary>w"]'),
     ],
 }

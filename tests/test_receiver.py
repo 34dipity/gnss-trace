@@ -1,11 +1,12 @@
 import errno
 import socket
 import unittest
+from datetime import UTC, datetime, timedelta
 
-from gi.repository import Gio
+from gi.repository import Gio, GLib
 from test_nmea import GGA, RMC, VOID, sentence
 
-from gnss.receiver import Device, Discovery, Phase, Receiver, paired_devices
+from gnss.receiver import Device, Discovery, Phase, Receiver, clock, paired_devices
 
 DEVICE = Device("DG-PRO1S01", "02:00:00:00:00:01")
 
@@ -60,6 +61,39 @@ class ReceiverTests(unittest.TestCase):
         self.link.start(0)
         self.requests[-1][1]([DEVICE])
         self.link.tick(0.1)
+
+    def test_readable_stream_timestamps_the_read_that_finishes_a_sentence(self) -> None:
+        sent = datetime(1994, 3, 23, 12, 35, 19, 100000, tzinfo=UTC)
+        times = [sent, sent + timedelta(milliseconds=140)]
+        link = Receiver(self.discover, self.dial, read_clock=lambda: times.pop(0))
+        self.addCleanup(link.stop)
+        link.start(clock())
+        self.requests[-1][1]([DEVICE])
+        wire = sentence(RMC)
+        self.peers[-1].sendall(wire[:-1])
+        context = GLib.MainContext.default()
+        for _ in range(20):
+            if len(times) == 1:
+                break
+            context.iteration(False)
+        self.assertEqual(len(times), 1)
+        self.assertIsNone(link.session.fix)
+        second = sentence(RMC.replace("19.10", "19.20"))
+        self.peers[-1].sendall(wire[-1:] + sentence(GGA) + second)
+        for _ in range(20):
+            if len(link.session.track) == 2:
+                break
+            context.iteration(False)
+        self.assertEqual(len(link.session.track), 2)
+        for point in link.session.track:
+            self.assertEqual(point.read_utc, sent + timedelta(milliseconds=140))
+        self.assertEqual(link.session.track[0].altitude, 545.4)
+        self.assertFalse(times)
+        link.stop()
+        self.assertEqual(self.peers[-1].recv(1), b"")
+        for _ in range(5):
+            context.iteration(False)
+        self.assertEqual(link.phase, Phase.IDLE)
 
     def test_connect_receive_stale_and_disconnect(self) -> None:
         self.start()

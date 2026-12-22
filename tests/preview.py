@@ -32,7 +32,7 @@ def render_frames(host: Gtk.OffscreenWindow) -> None:
 def preview(
     folder: Path, name: str, width: int, height: int, size: int | None = None
 ) -> None:
-    source = Receiver() if name == "idle" else Demo()
+    source = Receiver() if name in {"idle", "clocks-idle"} else Demo()
     if isinstance(source, Demo):
         source.start(0)
         if name == "stationary":
@@ -50,6 +50,8 @@ def preview(
                 )
                 source.session.track[i] = Point(sample, 0)
             source.session.fix = source.session.track[-1].fix
+        elif name.startswith("clocks"):
+            source.tick(23.4)
         elif name != "startup":
             source.session.mark()
             source.tick(6.0)
@@ -67,16 +69,21 @@ def preview(
     panel.root.set_size_request(width, height)
     window.add(panel.root)
     window.show_all()
+    if name.startswith("clocks"):
+        panel.clock_button.clicked()
     render_frames(window)
     panel.refresh()
     deadline = time.monotonic() + 15
-    while panel.map.status.startswith("Loading"):
+    while not panel.clock_button.get_active() and panel.map.status.startswith(
+        "Loading"
+    ):
         if time.monotonic() >= deadline:
             raise TimeoutError("Map preview did not finish")
         render_frames(window)
         panel.refresh()
     if (
         isinstance(source, Demo)
+        and not panel.clock_button.get_active()
         and panel.map_toggle.get_active()
         and panel.map.surface is None
     ):
@@ -104,3 +111,7 @@ if __name__ == "__main__":
     preview(output, "narrow", 390, 1900)
     preview(output, "idle", 1000, 740)
     preview(output, "large-type", 768, 2530, 22)
+    preview(output, "clocks", 1050, 810)
+    preview(output, "clocks-idle", 1050, 810)
+    preview(output, "clocks-narrow", 390, 1270)
+    preview(output, "clocks-large-type", 768, 1710, 22)

@@ -1,15 +1,20 @@
 import unittest
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from gi.repository import GLib
+from live import labels
 from preview import render_frames
+from test_timing import LIST
 
 from gnss.demo import Demo
 from gnss.gtk import Gdk, Gtk
 from gnss.nmea import Active
 from gnss.plots import signal_height
 from gnss.receiver import Phase
+from gnss.timing import LeapSeconds
 from gnss.window import Dashboard, install_style
 from gnss_trace import Application
 
@@ -28,6 +33,102 @@ class DashboardTests(unittest.TestCase):
         self.host.show_all()
         self.addCleanup(self.host.destroy)
         self.addCleanup(self.demo.stop)
+
+    def test_clocks_follow_the_fix_and_clear_on_loss(self) -> None:
+        panel = self.panel
+        panel.clocks.leaps = LeapSeconds.parse(LIST)
+        self.assertTrue(panel.position_button.get_active())
+        self.assertEqual(panel.pages.get_visible_child_name(), "position")
+        panel.clock_button.clicked()
+        clocks = panel.clocks
+        self.assertEqual(panel.pages.get_visible_child_name(), "clocks")
+        self.assertEqual(clocks.local.get_text(), "—")
+        self.assertIn("fix", clocks.dial.get_accessible().get_description() or "")
+        self.demo.start(0)
+        panel.refresh()
+        self.assertEqual(clocks.local.get_text(), "19:01:00.000")
+        self.assertIn("2025-06-01", clocks.date.get_text())
+        self.assertEqual(clocks.utc.get_text(), "2025-06-01  10:01:00.000")
+        self.assertEqual(clocks.gps.get_text(), "2025-06-01  10:01:18.000")
+        self.assertIn("+18 s", clocks.gps_label.get_text())
+        self.assertEqual(clocks.week.get_text(), "2369  ·  36,078.000 s")
+        self.assertIn("10:01:00.1", clocks.computer.get_text())
+        self.assertIn(
+            "19:01:00.000", clocks.dial.get_accessible().get_description() or ""
+        )
+        self.assertIn("600", clocks.history.get_accessible().get_description() or "")
+        self.assertIn("ms", clocks.latest.get_text())
+        self.assertTrue(clocks.latest.get_text().startswith("+"))
+        panel.link_button.clicked()
+        self.assertEqual(clocks.local.get_text(), "19:01:00.000")
+        self.assertIn("Paused", panel.status.get_text())
+        self.demo.stop()
+        panel.refresh()
+        for value in (
+            clocks.local,
+            clocks.utc,
+            clocks.gps,
+            clocks.week,
+            clocks.computer,
+            clocks.latest,
+            clocks.minimum,
+            clocks.maximum,
+            clocks.middle,
+        ):
+            self.assertEqual(value.get_text(), "—")
+        self.assertNotIn("600", clocks.history.get_accessible().get_description() or "")
+        panel.position_button.clicked()
+        self.assertEqual(panel.pages.get_visible_child_name(), "position")
+        self.assertIn("No current position", panel.position.get_text())
+
+    def test_last_microsecond_of_the_week_never_rounds_into_the_next_week(self) -> None:
+        panel = self.panel
+        self.demo.start(0)
+        sample = self.demo.session.track[-1]
+        clock = panel.clocks
+        clock.leaps = LeapSeconds.parse(LIST)
+        before = datetime(2025, 6, 7, 23, 59, 41, 999999, tzinfo=UTC)
+        after = before + timedelta(microseconds=1)
+        self.demo.session.observe([replace(sample.fix, utc=before)], 1, read_utc=after)
+        panel.clock_button.clicked()
+        self.assertEqual(clock.utc.get_text(), "2025-06-07  23:59:41.999999")
+        self.assertEqual(clock.gps.get_text(), "2025-06-07  23:59:59.999999")
+        self.assertEqual(clock.week.get_text(), "2369  ·  604,799.999999 s")
+        self.assertEqual(clock.latest.get_text(), "+1 µs")
+        self.demo.session.observe([replace(sample.fix, utc=after)], 1.1, read_utc=after)
+        panel.refresh()
+        self.assertEqual(clock.week.get_text(), "2370  ·  0.000 s")
+        self.assertEqual(clock.latest.get_text(), "0.0 ms")
+
+    def test_comparison_uses_signed_values_and_active_segment(self) -> None:
+        panel = self.panel
+        self.demo.start(0)
+        last = self.demo.session.track[-1]
+        for i, delta in enumerate((120, -40, 60, -85)):
+            fix = replace(last.fix, utc=last.fix.utc + timedelta(seconds=3 + i))
+            read = fix.utc + timedelta(milliseconds=delta)
+            self.demo.session.observe([fix], 3 + i, read_utc=read)
+        panel.clock_button.clicked()
+        clocks = panel.clocks
+        self.assertEqual(clocks.latest.get_text(), "\N{MINUS SIGN}85.0 ms")
+        self.assertEqual(clocks.minimum.get_text(), "\N{MINUS SIGN}85.0 ms")
+        self.assertEqual(clocks.middle.get_text(), "+10.0 ms")
+        self.assertEqual(clocks.maximum.get_text(), "+120.0 ms")
+        self.assertIn(
+            "4 fixes", clocks.history.get_accessible().get_description() or ""
+        )
+        for leaps in (
+            None,
+            LeapSeconds.parse(LIST.replace("4023129600", "3800000000")),
+        ):
+            clocks.leaps = leaps
+            panel.refresh()
+            self.assertEqual(clocks.gps.get_text(), "—")
+            self.assertEqual(clocks.week.get_text(), "—")
+            self.assertIn("tzdata", clocks.gps_label.get_text())
+            self.assertEqual(clocks.utc.get_text(), "2025-06-01  10:01:06.000")
+            self.assertEqual(clocks.local.get_text(), "19:01:06.000")
+            self.assertEqual(clocks.latest.get_text(), "\N{MINUS SIGN}85.0 ms")
 
     def test_demo_pause_freezes_the_display_and_resume_keeps_the_track(self) -> None:
         panel = self.panel
@@ -184,6 +285,8 @@ class DashboardTests(unittest.TestCase):
     def test_actions_and_plots_have_accessible_names(self) -> None:
         self.panel.link_button.clicked()
         for button in (
+            self.panel.position_button,
+            self.panel.clock_button,
             self.panel.mark_button,
             self.panel.save_button,
             self.panel.link_button,
@@ -211,6 +314,10 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(len(app.get_windows()), 1)
         self.addCleanup(host.destroy)
         self.assertIsInstance(host, Gtk.ApplicationWindow)
+        for key, title in (("2", "Japan Standard Time"), ("1", "Satellite sky")):
+            code, modifiers = Gtk.accelerator_parse(f"<Primary>{key}")
+            self.assertTrue(Gtk.accel_groups_activate(host, code, modifiers))
+            self.assertIn(title, labels(host))
         if isinstance(host, Gtk.ApplicationWindow):
             self.assertIsNotNone(host.lookup_action("close"))
             self.assertEqual(len(app.get_accels_for_action("win.close")), 2)
@@ -250,6 +357,10 @@ class DashboardTests(unittest.TestCase):
         button_colors(self.panel.mark_button, primary=True)
         button_colors(self.panel.save_button, primary=False)
         button_colors(self.panel.link_button, primary=False)
+        button_colors(self.panel.position_button, primary=True)
+        self.panel.clock_button.clicked()
+        button_colors(self.panel.position_button, primary=False)
+        button_colors(self.panel.clock_button, primary=True)
 
     def test_narrow_window_and_larger_type_keep_actions_in_reach(self) -> None:
         for width, size in ((390, 14), (768, 22), (1050, 14)):
@@ -273,6 +384,12 @@ class DashboardTests(unittest.TestCase):
                 self.assertGreaterEqual(view.sky.get_allocated_height(), size * 20)
                 for button in (view.link_button, view.save_button, view.mark_button):
                     self.assertGreaterEqual(button.get_allocated_height(), 48)
+                view.clock_button.clicked()
+                render_frames(host)
+                self.assertLessEqual(view.root.get_hadjustment().get_upper(), width)
+                self.assertGreaterEqual(view.clock_button.get_allocated_height(), 48)
+                self.assertGreaterEqual(view.clocks.dial.get_allocated_height(), 190)
+                self.assertGreaterEqual(view.clocks.history.get_allocated_height(), 120)
                 host.destroy()
 
     def test_charts_stack_for_smaller_widths(self) -> None:

@@ -85,7 +85,11 @@ class Demo:
         end = round((now - self._start) * 10)
         for index in range(max(self._index + 1, end - 600), end + 1):
             sample = _sample(index, include_sky=self.session.received is None)
-            self.session.observe(sample, index / 10 - 60)
+            lag = 118 + 16 * math.sin(index / 24) + index * 17 % 19
+            if index % 173 == 0:
+                lag += 56
+            read = START + timedelta(seconds=index / 10, milliseconds=lag)
+            self.session.observe(sample, index / 10 - 60, read_utc=read)
             self._index = index
 
     def pause(self) -> None:

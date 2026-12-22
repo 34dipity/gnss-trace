@@ -1,4 +1,4 @@
-"""Check the integer rules used by the receiver and the map in a bounded container."""
+"""Check the integer rules for fixes, maps, and clocks in a bounded container."""
 
 import ast
 import inspect
@@ -8,6 +8,14 @@ from collections.abc import Callable
 from pathlib import Path
 
 from gnss.nmea import page_count, page_size, valid_angle
+from gnss.timing import (
+    TAI_MINUS_GPS,
+    WEEK_US,
+    gps_elapsed,
+    gps_offset,
+    gps_week,
+    into_week,
+)
 from gnss.viewport import WORLD, rank95, wrapped_delta
 
 SOLVER = Path(sys.executable).parent / "z3"
@@ -71,6 +79,8 @@ def formula[**P](function: Callable[P, object], *symbols: str) -> str:
         ]:
             names = dict(zip((arg.arg for arg in args.args), symbols, strict=True))
             names["WORLD"] = str(WORLD)
+            names["TAI_MINUS_GPS"] = str(TAI_MINUS_GPS)
+            names["WEEK_US"] = str(WEEK_US)
             return term(body, names)
         case _:
             raise ValueError(f"Expected one expression in {function.__name__}")
@@ -100,6 +110,30 @@ def prove(name: str, variables: str, domain: str, claim: str) -> None:
 
 
 def main() -> None:
+    first = formula(gps_elapsed, "utc", formula(gps_offset, "tai"))
+    second = formula(gps_elapsed, "(+ utc dt)", formula(gps_offset, "(+ tai leap)"))
+    prove(
+        "GPS time relative to atomic time across a change in UTC offset",
+        "utc tai dt leap",
+        "(and (>= utc 0) (> dt 0) (<= (- 1) leap 1))",
+        f"""
+        (let ((a {first}) (b {second}))
+          (and (= (+ a 19000000) (+ utc (* tai 1000000)))
+               (= (- b a) (+ dt (* 1000000 leap)))
+               (= (mod a 1000000) (mod utc 1000000))))""",
+    )
+    week = formula(gps_week, "us")
+    remainder = formula(into_week, "us")
+    prove(
+        "unique full GPS week and fractional time of week",
+        "us w r",
+        "(>= us 0)",
+        f"""
+        (let ((q {week}) (t {remainder}) (span (* 7 24 60 60 1000000)))
+          (and (>= q 0) (<= 0 t) (< t span) (= us (+ (* span q) t))
+               (=> (and (<= 0 r) (< r span) (= us (+ (* span w) r)))
+                   (and (= w q) (= r t)))))""",
+    )
     index = formula(rank95, "n")
     prove(
         "nearest rank covering 95 percent",

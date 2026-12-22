@@ -30,6 +30,22 @@
     font-feature-settings: "tnum";
 }
 
+.trace .clock {
+    font-feature-settings: "tnum";
+    font-size: 3.8em;
+    font-weight: 800;
+}
+
+.trace .clock.compact {
+    font-size: 2.7em;
+}
+
+.trace .clock-value {
+    font-feature-settings: "tnum";
+    font-size: 1.23em;
+    font-weight: 700;
+}
+
 .trace .rule {
     border-top: 1px solid black;
     padding-top: 10px;
@@ -49,9 +65,17 @@
     transition: none;
 }
 
-.trace button.primary, .trace button:active {
+.trace button.primary, .trace button:active, .trace button:checked {
     background: black;
     color: white;
+}
+
+.trace .linked button:first-child {
+    border-radius: 7px 0 0 7px;
+}
+
+.trace .linked button:last-child {
+    border-radius: 0 7px 7px 0;
 }
 
 .trace button:disabled {

@@ -6,7 +6,7 @@ On Linux Mint 22, the app uses the system Python interpreter and the desktop Blu
 To install the runtime packages on a minimal system, run the following command.
 
 ```sh
-sudo apt install bluez python3-gi python3-gi-cairo gir1.2-gtk-3.0
+sudo apt install bluez python3-gi python3-gi-cairo gir1.2-gtk-3.0 tzdata
 ```
 
 Power the receiver and pair it in Bluetooth settings.
@@ -75,6 +75,38 @@ The rate uses timestamps from distinct position fixes.
 The [receiver](https://www.bizstation.jp/ja/drogger/dg-pro1s_index.html) supports up to 10 Hz for GPS with GLONASS and 18 Hz for a single constellation.
 The app leaves receiver settings unchanged.
 
+## Compare clocks
+
+Select **Clocks** or press `Ctrl+2`.
+To return to the map, select **Position** or press `Ctrl+1`.
+The dial shows [Japan Standard Time](https://www.nict.go.jp/en/sts/jst.html), nine hours ahead of Coordinated Universal Time (UTC).
+The dial advances with each displayed fix.
+Losing the fix clears the clock readings.
+Pausing the demo freezes the simulated readings.
+
+The [receiver message](https://help.fieldsystems.trimble.com/r780/nmea0183-messages-rmc.htm) supplies the UTC date and time of the fix.
+The app converts UTC to [GPS time](https://www.nist.gov/pml/time-and-frequency-division/how-utcnist-related-coordinated-universal-time-utc-international).
+The conversion accounts for whole leap seconds since the start of GPS time.
+The [week count](https://archive.gps.gov/technical/icwg/IS-GPS-200N.pdf#page=56) starts on January 6, 1980.
+The value beside the week counts seconds since the start of that GPS week.
+
+The conversion reads the [leap second list](https://data.iana.org/time-zones/tzdb/leap-seconds.list) from `/usr/share/zoneinfo/leap-seconds.list`.
+If the list is missing, invalid, or expired for the fix date, the GPS fields stay blank.
+To load a more recent list, reopen the app after updating `tzdata`.
+You can still see UTC and Japan Standard Time.
+The parser skips a report that explicitly contains the leap second `23:59:60`.
+
+The graph shows the computer time when the app read each complete message minus the fix time.
+A positive value means the computer showed a later time.
+The difference includes [message delay](https://gpsd.io/gpsd-time-service-howto.html), processing time, and computer clock error.
+The graph alone can't tell you how to correct the computer clock.
+The app leaves both clocks unchanged.
+
+The statistics cover up to 60 seconds of fixes in the current track segment.
+The horizontal axis follows fix time, even when the computer clock steps backward.
+The app keeps read times in memory and saves only the receiver timestamps in the track.
+The clock view makes no network requests.
+
 ## Save a track
 
 The app keeps up to 36,000 fixes in memory.
@@ -92,11 +124,12 @@ The tests use Xvfb and a private D-Bus session.
 The network isolation tests require Linux user and network namespaces.
 
 For the integer proofs in Docker on Linux x86-64, run `mise x -- just prove`.
-The checker translates the return expressions of five Python functions into [integer formulas](https://smt-lib.org/theories-Ints.shtml).
+The checker translates the return expressions of nine Python functions into [integer formulas](https://smt-lib.org/theories-Ints.shtml).
 Both floor division and modulo require positive constant divisors.
 [Z3](https://github.com/Z3Prover/z3) must find an input in each domain and rule out a counterexample.
 The proofs cover coordinate limits, satellite message groups, the radius rank, and longitude wrapping.
-They exclude floating-point projection, radio reception, and rendering.
+They also cover the conversion from a given atomic time offset and the split into GPS weeks and time of week.
+They exclude the contents of the leap second list, clock accuracy, floating-point projection, radio reception, and rendering.
 
 To test single changes in a temporary copy, run `mise x -- just mutate`.
 To inspect the selected changes and test scope, run `mise x -- just mutate --list`.
@@ -104,7 +137,7 @@ The runner checks the baseline first and starts a separate interpreter for each 
 A surviving change, a test error, or a timeout fails the run.
 
 After installing the map, run `mise x -- just offline`.
-The test renders Tokyo Station without network access.
+The test renders Tokyo Station and the clock display without network access.
 To detect attempts to open IPv4 or IPv6 sockets in the demo, the test uses `strace`.
 For a connection test, power the paired receiver and run `mise x -- just live`.
-Read about the [display](interface.md), [Bluetooth connection](adr/receive-nmea-over-bluetooth.md), and [map storage](adr/render-a-national-map-offline.md).
+Read about the [display](interface.md), [clock comparison](adr/compare-fix-time-at-receipt.md), [Bluetooth connection](adr/receive-nmea-over-bluetooth.md), and [map storage](adr/render-a-national-map-offline.md).

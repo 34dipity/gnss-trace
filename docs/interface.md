@@ -51,3 +51,22 @@ The radius describes scatter and gives no bound on the error relative to a surve
 Draw the local [map layers](https://openmaptiles.org/docs/schema/) under the path.
 Keep [OpenStreetMap attribution](https://www.openstreetmap.org/copyright) and the snapshot date visible with the map.
 Show a grid and explain why the map is unavailable.
+
+## Receiver and computer clocks
+
+Use [linked toggle buttons](https://developer.gnome.org/hig/patterns/controls/buttons.html#toggle-buttons) in the header for two modes.
+Give each [radio button](https://docs.gtk.org/gtk3/class.RadioButton.html) an icon and a visible noun.
+Keep the connection controls outside the [stack](https://docs.gtk.org/gtk3/class.Stack.html).
+Provide [keyboard access](https://developer.gnome.org/hig/guidelines/keyboard.html) and text equivalents for the clock face and time plot.
+Use an [empty state](https://developer.gnome.org/hig/patterns/feedback/placeholders.html) when the receiver loses its fix.
+
+Use [Japan Standard Time](https://www.nict.go.jp/en/sts/jst.html) for the dial.
+Show the [receiver time](https://help.fieldsystems.trimble.com/r780/nmea0183-messages-rmc.htm) in Coordinated Universal Time (UTC).
+The Global Positioning System (GPS) uses a [continuous clock](https://www.nist.gov/pml/time-and-frequency-division/how-utcnist-related-coordinated-universal-time-utc-international).
+Use the local [leap second list](https://data.iana.org/time-zones/tzdb/leap-seconds.list) to convert UTC to GPS time.
+Use the full [GPS week](https://archive.gps.gov/technical/icwg/IS-GPS-200N.pdf#page=56) and seconds since the start of the week.
+Hide the conversion when the list expires.
+
+Show the [difference at receipt](adr/compare-fix-time-at-receipt.md) with its sign and units.
+Limit the chart to the last minute of the current track segment.
+Clear the current time and the chart on loss of a fix.

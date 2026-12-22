@@ -21,6 +21,7 @@ class Point:
     fix: Fix
     segment: int
     altitude: float | None = None
+    read_utc: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,16 +108,24 @@ class Session:
         if self.fix:
             self.marked = Mark(self.fix, None if self.partial_sky else self.strength)
 
-    def feed(self, chunk: bytes, now: float) -> None:
-        self.observe(self.stream.feed(chunk), now)
+    def feed(
+        self, chunk: bytes, now: float, *, read_utc: datetime | None = None
+    ) -> None:
+        self.observe(self.stream.feed(chunk), now, read_utc=read_utc)
 
-    def observe(self, messages: Sequence[Message], now: float) -> None:
+    def observe(
+        self,
+        messages: Sequence[Message],
+        now: float,
+        *,
+        read_utc: datetime | None = None,
+    ) -> None:
         self.expire(now)
         for message in messages:
             self.received = now
             match message:
                 case Fix():
-                    self._locate(message, now)
+                    self._locate(message, now, read_utc)
                 case Geometry():
                     self._geometry = message
                     self._geometry_at = now
@@ -141,7 +150,7 @@ class Session:
                 case Part():
                     self._assemble(message, now)
 
-    def _locate(self, fix: Fix, now: float) -> None:
+    def _locate(self, fix: Fix, now: float, read_utc: datetime | None) -> None:
         if self.track:
             elapsed = (fix.utc - self.track[-1].fix.utc).total_seconds()
             if elapsed <= 0:
@@ -154,7 +163,9 @@ class Session:
         geo = self.geometry
         if geo:
             self._matched = fix.utc, geo
-        self.track.append(Point(fix, self._segment, geo.altitude if geo else None))
+        self.track.append(
+            Point(fix, self._segment, geo.altitude if geo else None, read_utc)
+        )
 
     def _assemble(self, part: Part, now: float) -> None:
         key = part.system, part.signal_id

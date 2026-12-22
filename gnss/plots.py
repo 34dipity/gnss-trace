@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from datetime import datetime
 
 import cairo
 
 from gnss.nmea import Fix, Satellite
 from gnss.session import Point
+from gnss.timing import Deltas
 from gnss.viewport import LAT_LIMIT, XY, Scatter, Viewport
 
 BLACK = (0.0, 0.0, 0.0)
@@ -59,6 +61,114 @@ def _circle[S: cairo.Surface](
         cr.fill()
     else:
         cr.stroke()
+
+
+def clock_turns(stamp: datetime) -> tuple[float, float, float]:
+    second = (stamp.second + stamp.microsecond / 1_000_000) / 60
+    minute = (stamp.minute + second) / 60
+    return (stamp.hour % 12 + minute) / 12, minute, second
+
+
+def draw_clock[S: cairo.Surface](
+    cr: cairo.Context[S], width: int, height: int, font: float, stamp: datetime | None
+) -> None:
+    cr.save()
+    cr.set_source_rgb(*WHITE)
+    cr.paint()
+    cr.translate(width / 2, height / 2)
+    r = max(1, min(width, height) / 2 - 6)
+    cr.set_source_rgb(*BLACK)
+    cr.set_line_width(2)
+    _circle(cr, 0, 0, r, fill=False)
+    for i in range(60):
+        major = i % 5 == 0
+        cr.set_line_width(r * (0.022 if major else 0.008))
+        cr.move_to(0, -0.966 * r)
+        cr.line_to(0, -(0.88 if major else 0.926) * r)
+        cr.stroke()
+        cr.rotate(math.tau / 60)
+    if stamp is None:
+        _text(cr, "Waiting for a fix", 0, 0, font)
+    else:
+        for n in range(1, 13):
+            phi = math.tau * n / 12
+            x, y = 0.755 * r * math.sin(phi), -0.755 * r * math.cos(phi)
+            _text(cr, str(n), x, y, r * 0.14)
+        hour, minute, second = clock_turns(stamp)
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        for turn, scale, weight in (
+            (hour, 0.49, 0.055),
+            (minute, 0.66, 0.032),
+            (second, 0.89, 0.011),
+        ):
+            cr.save()
+            cr.rotate(math.tau * turn)
+            cr.set_line_width(weight * r)
+            cr.move_to(0, 0.14 * r)
+            cr.line_to(0, -scale * r)
+            cr.stroke()
+            cr.restore()
+        _circle(cr, 0, 0, r * 0.046, fill=True)
+        cr.set_source_rgb(*WHITE)
+        _circle(cr, 0, 0, r * 0.018, fill=True)
+    cr.restore()
+
+
+def delay_ticks(samples: Deltas) -> range:
+    values = [value / 1000 for _, value in samples]
+    low, high = min(values), max(values)
+    step = math.ceil(grid_step(max(high - low, 4) * 1.25))
+    first = math.floor(low / step - 0.1)
+    last = math.ceil(high / step + 0.1)
+    return range(first * step, (last + 1) * step, step)
+
+
+def draw_history[S: cairo.Surface](
+    cr: cairo.Context[S], width: int, height: int, font: float, samples: Deltas
+) -> None:
+    cr.save()
+    cr.set_source_rgb(*WHITE)
+    cr.paint()
+    if not samples:
+        _text(cr, "No clock readings", width / 2, height / 2, font)
+        cr.restore()
+        return
+    ticks = delay_ticks(samples)
+    cr.set_font_size(font)
+    labels = [f"{v:+d} ms" if v else "0 ms" for v in ticks]
+    margin = max(cr.text_extents(s).width for s in labels) + font * 1.8
+    right = width - font * 1.6
+    bottom = height - font * 2.2
+
+    def x(seconds: float) -> float:
+        return right + (right - margin) * seconds / 60
+
+    def y(ms: float) -> float:
+        return bottom - (bottom - font) * (ms - ticks[0]) / (ticks[-1] - ticks[0])
+
+    cr.set_source_rgb(*BLACK)
+    cr.set_line_width(0.9)
+    cr.set_dash([2, 4])
+    for tick, label in zip(ticks, labels, strict=True):
+        cr.move_to(margin, y(tick))
+        cr.line_to(right, y(tick))
+        cr.stroke()
+        _text(cr, label, (margin - font) / 2, y(tick), font * 0.94)
+    interval = 15 if right - margin >= 22 * font else 30
+    for t in range(-60, 1, interval):
+        cr.move_to(x(t), font)
+        cr.line_to(x(t), bottom)
+        cr.stroke()
+        _text(cr, f"{t} s" if t else "Now", x(t), bottom + font * 1.4, font)
+    cr.set_dash([])
+    cr.set_line_width(1.8)
+    cr.set_line_join(cairo.LINE_JOIN_ROUND)
+    cr.new_path()
+    for seconds, value in samples:
+        cr.line_to(x(seconds), y(value / 1000))
+    cr.stroke()
+    _circle(cr, right, y(samples[-1][1] / 1000), font * 0.32, fill=True)
+    cr.restore()
 
 
 def satellite_id(sat: Satellite) -> str:

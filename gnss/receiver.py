@@ -6,6 +6,7 @@ import socket
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from enum import Enum
 
 from gi.repository import Gio, GLib
@@ -15,6 +16,10 @@ from gnss.session import FIX_TIMEOUT, Session
 
 def clock() -> float:
     return time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
+def wall_clock() -> datetime:
+    return datetime.now(UTC)
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,6 +114,7 @@ class Receiver:
     device: Device | None = None
     _cancel: Gio.Cancellable | None = None
     _link: socket.socket | None = None
+    _watch: int | None = None
     _started: float = 0
     _connected: float = 0
     _attempt: int = 0
@@ -119,10 +125,13 @@ class Receiver:
         self,
         lookup: Callable[[Gio.Cancellable, Discovery], None] = discover,
         connect: Callable[[str, int], socket.socket] = dial,
+        *,
+        read_clock: Callable[[], datetime] = wall_clock,
     ) -> None:
         self.session: Session = Session()
         self._lookup = lookup
         self._connect = connect
+        self._read_clock = read_clock
 
     def start(self, now: float) -> None:
         if self.phase not in {Phase.IDLE, Phase.ERROR}:
@@ -154,9 +163,32 @@ class Receiver:
     def _open(self, device: Device) -> None:
         self.phase = Phase.CONNECTING
         try:
-            self._link = self._connect(device.address, 1)
+            link = self._connect(device.address, 1)
+            self._link = link
+            self._watch_input(link)
         except OSError as error:
             self._failed_io(error)
+
+    def _watch_input(self, link: socket.socket) -> None:
+        def readable(_source: GLib.IOChannel, _event: GLib.IOCondition) -> bool:
+            if self._link is link:
+                self.tick(clock())
+            return self._link is link
+
+        io = GLib.IOCondition
+        channel = GLib.IOChannel.unix_new(link.fileno())
+        channel.set_close_on_unref(False)
+        self._watch = GLib.io_add_watch(
+            channel, GLib.PRIORITY_DEFAULT, io.IN | io.HUP | io.ERR | io.NVAL, readable
+        )
+
+    def _close_link(self) -> None:
+        if self._watch is not None:
+            GLib.source_remove(self._watch)
+            self._watch = None
+        if self._link:
+            link, self._link = self._link, None
+            link.close()
 
     def stop(self) -> None:
         self.phase, self.detail = Phase.IDLE, ""
@@ -164,9 +196,7 @@ class Receiver:
             pending, self._cancel = self._cancel, None
             pending.cancel()
         self.session.disconnect()
-        if self._link:
-            link, self._link = self._link, None
-            link.close()
+        self._close_link()
 
     def _fail(self, message: str) -> None:
         self.stop()
@@ -181,9 +211,7 @@ class Receiver:
             and self._attempt < 3
         ):
             self.session.disconnect()
-            if self._link:
-                self._link.close()
-                self._link = None
+            self._close_link()
             self._retry_at = self._now + 0.5 * 2**self._attempt
             self._attempt += 1
             self.phase = Phase.RETRYING
@@ -221,7 +249,7 @@ class Receiver:
                         raise ConnectionResetError(errno.ECONNRESET, "No data")
                     self._fail("Receiver disconnected. Check power and reconnect.")
                     return
-                self.session.feed(data, now)
+                self.session.feed(data, now, read_utc=self._read_clock())
         except OSError as error:
             self._failed_io(error)
             return
