@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=GNSS Trace
+GenericName=Satellite Monitor
+Comment=View satellite signals and record a track from a DG-PRO1S
+Exec=gnss-trace
+Icon=local.gnss.Trace
+Terminal=false
+Categories=Science;Geography;
+Keywords=GPS;GNSS;Drogger;Bluetooth;GPX;
+StartupNotify=true

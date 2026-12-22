@@ -1,0 +1,75 @@
+.trace, .trace viewport, .trace .sheet, .trace flowboxchild {
+    background: white;
+    color: black;
+}
+
+.trace label, .trace image {
+    color: inherit;
+    text-shadow: none;
+    -gtk-icon-shadow: none;
+    opacity: 1;
+}
+
+.trace .device {
+    font-size: 1.5em;
+    font-weight: 800;
+}
+
+.trace .heading {
+    font-size: 1.17em;
+    font-weight: 700;
+}
+
+.trace .readout {
+    font-size: 1.72em;
+    font-weight: 700;
+    font-feature-settings: "tnum";
+}
+
+.trace .count {
+    font-feature-settings: "tnum";
+}
+
+.trace .rule {
+    border-top: 1px solid black;
+    padding-top: 12px;
+}
+
+.trace button {
+    color: black;
+    background: white;
+    border: 1px solid black;
+    border-radius: 7px;
+    padding: 0 14px;
+    min-width: 46px;
+    min-height: 46px;
+    font-weight: 600;
+    box-shadow: none;
+    opacity: 1;
+    transition: none;
+}
+
+.trace button.primary, .trace button:active {
+    background: black;
+    color: white;
+}
+
+.trace button:disabled {
+    border: 1px dashed black;
+    color: black;
+    background: white;
+}
+
+.trace button:focus, .trace button:hover {
+    outline: 2px solid black;
+    outline-offset: 2px;
+}
+
+.trace flowboxchild {
+    padding: 0;
+}
+
+.trace label selection {
+    background: black;
+    color: white;
+}

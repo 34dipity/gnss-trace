@@ -1,0 +1,8 @@
+pre-commit:
+  commands:
+    lint:
+      run: mise x -- just lint
+pre-push:
+  commands:
+    check:
+      run: mise x -- just check

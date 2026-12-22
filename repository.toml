@@ -1,0 +1,13 @@
+name = "`GNSS Trace`"
+summary = "Watch satellite signals on Linux and compare positions from a `DG-PRO1S`"
+install = """
+mise trust
+mise install
+mise x -- just install
+"""
+usage = """
+"$HOME/.local/bin/gnss-trace"
+"""
+documentation_index = true
+copyright = "Yasunobu"
+license = "MIT OR Apache-2.0"
