@@ -1,25 +1,34 @@
-# Using the receiver
+# Using `GNSS Trace`
 
-## Connect
+## Try the demo
 
-On Linux Mint 22, the app uses the system Python interpreter and the desktop Bluetooth service.
-To install the runtime packages on a minimal system, run the following command.
+Follow the [installation instructions](../README.md#installation) and start the demo.
+The demo simulates a track near Tokyo Station, satellite signals, and both clocks.
+It runs without a receiver, an internet connection, or a map download.
 
 ```sh
-sudo apt install bluez python3-gi python3-gi-cairo gir1.2-gtk-3.0 tzdata
+"$HOME/.local/bin/gnss-trace" --demo
 ```
+
+To compare positions, select **Mark**.
+The square marks the saved position.
+The circle follows the simulated receiver.
+
+![The demo shows a track on a grid, a sky plot with 16 satellites, and a graph of signal strength.](images/position-demo.png)
+
+## Connect a receiver
 
 Power the receiver and pair it in Bluetooth settings.
 Look for a name such as `DG-PRO1S01`.
 The [manual](https://www.bizstation.jp/ja/drogger/DG-PRO1SManual.pdf#page=2) describes the indicator light and the limit of one connection at a time.
 Close any phone app that uses the receiver.
 
-In the app menu, open `GNSS Trace`.
+From the app menu, open `GNSS Trace`.
+To start it from a terminal, run `"$HOME/.local/bin/gnss-trace"`.
 The app connects to one paired receiver on channel 1.
 To release the receiver, select **Disconnect**.
 To resume, select **Connect**.
 For either action, press `Ctrl+Shift+B`.
-For a simulation without hardware, run `gnss-trace --demo`.
 
 ## View a local map
 
@@ -84,6 +93,8 @@ The dial advances with each displayed fix.
 Losing the fix clears the clock readings.
 Pausing the demo freezes the simulated readings.
 
+![The clock demo shows Japan Standard Time and the difference between the simulated read time and the fix time over 60 seconds.](images/clock-demo.png)
+
 The [receiver message](https://help.fieldsystems.trimble.com/r780/nmea0183-messages-rmc.htm) supplies the UTC date and time of the fix.
 The app converts UTC to [GPS time](https://www.nist.gov/pml/time-and-frequency-division/how-utcnist-related-coordinated-universal-time-utc-international).
 The conversion accounts for whole leap seconds since the start of GPS time.
@@ -115,9 +126,12 @@ To save the track in GPS Exchange Format (GPX), select **Save GPX** or press `Ct
 Choose an unused filename on a local file system that supports hard links.
 The file contains coordinates and times.
 Closing the window discards the in-memory track.
+Keep recordings outside the checkout.
+Use [simulated data in public reports](../CONTRIBUTING.md#report-a-problem).
 
 ## Development
 
+Install the [test dependencies](../CONTRIBUTING.md#check-a-change) before running the checks.
 For lint, types, tests, dependency audits, and mutation inventory checks, run `mise x -- just check`.
 To include the proofs and mutation tests, run `mise x -- just verify`.
 The tests use Xvfb and a private D-Bus session.

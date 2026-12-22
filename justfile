@@ -3,12 +3,14 @@ data := env("XDG_DATA_HOME", home_directory() / ".local/share")
 app := data / "gnss-trace"
 archive := app / "maps/japan-20260806.pmtiles"
 digest := "ee42e18b87cf01458f25885ad92873baec31e2fe0c141b0857e7ba47e0dfafd3"
-python := "docker.io/library/python@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2"
+python := "docker.io/library/python:3.12.16-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2"
 
 default:
     @just --list
 
 lint:
+    arbitre --no-online --strict-exit .github/workflows/*.yml
+    /usr/bin/python3 -m unittest tests.repository
     ruff check .
     ruff format --check .
     desktop-file-validate local.gnss.Trace.desktop
