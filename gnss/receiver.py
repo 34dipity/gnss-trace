@@ -175,10 +175,12 @@ class Receiver:
 
     def _failed_io(self, error: OSError) -> None:
         if (
-            self.phase == Phase.CONNECTING
-            and error.errno == errno.EBUSY
+            self.phase in {Phase.CONNECTING, Phase.WAITING}
+            and self.session.received is None
+            and error.errno in {errno.EBUSY, errno.ECONNRESET}
             and self._attempt < 3
         ):
+            self.session.disconnect()
             if self._link:
                 self._link.close()
                 self._link = None
@@ -215,6 +217,8 @@ class Receiver:
                 except BlockingIOError:
                     break
                 if not data:
+                    if self.phase == Phase.WAITING and self.session.received is None:
+                        raise ConnectionResetError(errno.ECONNRESET, "No data")
                     self._fail("Receiver disconnected. Check power and reconnect.")
                     return
                 self.session.feed(data, now)

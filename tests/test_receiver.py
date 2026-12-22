@@ -99,7 +99,9 @@ class ReceiverTests(unittest.TestCase):
         complete([DEVICE])
         self.assertEqual(self.link.phase, Phase.FINDING)
         self.assertEqual(self.dials, [])
-        self.link.tick(30)
+        self.link.tick(15.99)
+        self.assertEqual(self.link.phase, Phase.FINDING)
+        self.link.tick(16)
         self.assertEqual(self.link.phase, Phase.ERROR)
         self.requests[1][1]([DEVICE])
         self.assertEqual(self.dials, [])
@@ -149,6 +151,39 @@ class ReceiverTests(unittest.TestCase):
         link.tick(3)
         self.assertEqual(len(attempts), 3)
         self.assertEqual(link.phase, Phase.WAITING)
+
+    def test_a_reset_before_data_retries_but_an_established_loss_stops(self) -> None:
+        def reset(address: str, channel: int) -> socket.socket:
+            if not self.dials:
+                self.dials.append((address, channel))
+                raise ConnectionResetError(errno.ECONNRESET, "reset")
+            return self.dial(address, channel)
+
+        link = Receiver(self.discover, reset)
+        self.addCleanup(link.stop)
+        link.start(0)
+        self.requests[-1][1]([DEVICE])
+        self.assertEqual(link.phase, Phase.RETRYING)
+        link.tick(0.49)
+        self.assertEqual(len(self.dials), 1)
+        link.tick(0.5)
+        self.assertEqual(link.phase, Phase.WAITING)
+        self.peers[0].sendall(sentence(RMC)[:16])
+        self.peers[0].close()
+        link.tick(0.6)
+        self.assertEqual(link.phase, Phase.RETRYING)
+        link.tick(1.6)
+        self.peers[1].sendall(sentence(RMC)[16:])
+        link.tick(1.7)
+        self.assertEqual(link.phase, Phase.WAITING)
+        self.peers[1].sendall(sentence(RMC))
+        link.tick(1.8)
+        self.assertEqual(link.phase, Phase.LIVE)
+        self.peers[1].close()
+        link.tick(1.9)
+        self.assertEqual(link.phase, Phase.ERROR)
+        link.tick(20)
+        self.assertEqual(len(self.dials), 3)
 
     def test_persistent_busy_error_has_a_retry_bound(self) -> None:
         def busy(address: str, channel: int) -> socket.socket:

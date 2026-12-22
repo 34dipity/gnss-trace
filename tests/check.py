@@ -4,7 +4,7 @@ import unittest
 from tempfile import TemporaryDirectory
 
 
-def run() -> bool:
+def run(pattern: str = "test*.py") -> bool:
     with TemporaryDirectory() as home:
         os.environ.update(
             HOME=home,
@@ -21,10 +21,10 @@ def run() -> bool:
             G_DEBUG="fatal-warnings",
             NO_AT_BRIDGE="1",
         )
-        suite = unittest.defaultTestLoader.discover("tests")
+        suite = unittest.defaultTestLoader.discover("tests", pattern=pattern)
         result = unittest.TextTestRunner().run(suite)
         return result.testsRun > 0 and result.wasSuccessful()
 
 
 if __name__ == "__main__":
-    sys.exit(0 if run() else 1)
+    sys.exit(0 if run(*sys.argv[1:]) else 1)

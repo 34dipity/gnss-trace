@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterator
 
 from gi.repository import GLib
 
+from gnss.atlas import CREDIT, archive_path
 from gnss.diagnose import summary
 from gnss.gtk import Gtk
 from gnss.receiver import Phase, Receiver, clock
@@ -57,6 +58,12 @@ class LiveReceiver(unittest.TestCase):
             any("°" in label and "UTC" in label for label in labels(window))
         )
         self.assertTrue(any("in view" in label for label in labels(window)))
+        if archive_path().is_file():
+            ready(lambda: CREDIT in labels(window))
+            press("<Primary>minus")
+            ready(lambda: CREDIT in labels(window))
+            press("<Primary>plus")
+            ready(lambda: CREDIT in labels(window))
         sys.stdout.write(summary(link) + "\n")
         press("<Primary>d")
         self.assertIsNotNone(sample.marked)

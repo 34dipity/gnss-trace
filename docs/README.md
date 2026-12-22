@@ -21,9 +21,34 @@ To resume, select **Connect**.
 For either action, press `Ctrl+Shift+B`.
 For a simulation without hardware, run `gnss-trace --demo`.
 
+## View a local map
+
+The [Japan snapshot](https://armd-01.sakura.ne.jp/tiles/) covers the entire country in one file of about 1.6 GB.
+Downloading the file reveals your IP address and the country you selected to the host.
+The app reads the file locally and makes no requests for visible areas.
+The app displays a grid if the map is missing, damaged, or lacks features in the visible area.
+
+To install a map on another computer, download [the August 2026 archive](https://armd-01.sakura.ne.jp/tiles/japan-20260806.pmtiles) once or copy the file from local storage.
+Run the installer with the path to the file.
+The installer checks the SHA-256 digest before installing the map.
+
+```sh
+mise x -- just install-map ~/Downloads/japan-20260806.pmtiles
+```
+
+The app selects **Offline Map** when it finds the archive.
+The map shows the last 60 seconds of positions with north at the top.
+Select **In** or **Out** to change the scale.
+The keyboard shortcuts are `Ctrl++` and `Ctrl+-`.
+Drag the map or focus it and use the arrow keys to pan.
+Select **Center** to resume following the receiver.
+
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), August 6, 2026.
+The [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/) applies to the map data.
+
 ## Compare reception
 
-Watch the sky plot while you move the receiver.
+Watch the sky plot as you move the receiver.
 The center represents the point overhead.
 The outer circle represents the horizon.
 Black dots identify satellites in the fix.
@@ -35,7 +60,20 @@ To capture the position and the mean signal level of the four strongest satellit
 If satellite reports are incomplete, the mark saves only the position.
 Move the receiver and compare the change in signal level with the distance from the mark.
 A stationary receiver can report motion as the position estimate changes.
-The trail shows the last 600 fixes with north at the top.
+Buildings can [block or reflect signals](https://www.gps.gov/gps-accuracy) even when the satellites have favorable geometry.
+
+Select **Stationary** to hold the map still and plot individual fixes.
+Use **In** to see the spread in more detail.
+After 20 fixes, a cross marks the median coordinates.
+The dashed circle covers at least 95 percent of recent positions in the current track segment.
+Its radius measures scatter around the median.
+It can't tell you how far the median lies from the true position.
+Compare a full minute by the window with a full minute under open sky.
+The app keeps the speed and coordinates the receiver reported.
+
+The rate uses timestamps from distinct position fixes.
+The [receiver](https://www.bizstation.jp/ja/drogger/dg-pro1s_index.html) supports up to 10 Hz for GPS with GLONASS and 18 Hz for a single constellation.
+The app leaves receiver settings unchanged.
 
 ## Save a track
 
@@ -48,6 +86,25 @@ Closing the window discards the in-memory track.
 
 ## Development
 
-To run the automated checks, use `mise x -- just check`.
+For lint, types, tests, dependency audits, and mutation inventory checks, run `mise x -- just check`.
+To include the proofs and mutation tests, run `mise x -- just verify`.
+The tests use Xvfb and a private D-Bus session.
+The network isolation tests require Linux user and network namespaces.
+
+For the integer proofs in Docker on Linux x86-64, run `mise x -- just prove`.
+The checker translates the return expressions of five Python functions into [integer formulas](https://smt-lib.org/theories-Ints.shtml).
+Both floor division and modulo require positive constant divisors.
+[Z3](https://github.com/Z3Prover/z3) must find an input in each domain and rule out a counterexample.
+The proofs cover coordinate limits, satellite message groups, the radius rank, and longitude wrapping.
+They exclude floating-point projection, radio reception, and rendering.
+
+To test single changes in a temporary copy, run `mise x -- just mutate`.
+To inspect the selected changes and test scope, run `mise x -- just mutate --list`.
+The runner checks the baseline first and starts a separate interpreter for each change.
+A surviving change, a test error, or a timeout fails the run.
+
+After installing the map, run `mise x -- just offline`.
+The test renders Tokyo Station without network access.
+To detect attempts to open IPv4 or IPv6 sockets in the demo, the test uses `strace`.
 For a connection test, power the paired receiver and run `mise x -- just live`.
-Read the [display conventions](interface.md) and the [connection decision](adr/receive-nmea-over-bluetooth.md) for the design rationale.
+Read about the [display](interface.md), [Bluetooth connection](adr/receive-nmea-over-bluetooth.md), and [map storage](adr/render-a-national-map-offline.md).

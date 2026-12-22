@@ -21,6 +21,63 @@ class SessionTests(unittest.TestCase):
     def setUp(self) -> None:
         self.session: Session = Session()
 
+    def test_weak_sky_and_duplicate_satellites(self) -> None:
+        self.session.feed(
+            packet("GPGSV,1,1,03,01,00,000,10,02,00,000,20,03,00,000,30"), 0
+        )
+        self.assertIsNone(self.session.strength)
+        self.session.feed(packet(GSV, TAIL.replace("05,67", "04,67")), 1)
+        self.assertEqual(len(self.session.satellites), 3)
+
+    def test_repeated_pages_and_changing_counts_invalidate_a_cycle(self) -> None:
+        self.session.feed(packet(GSV.replace(",05,", ",06,"), TAIL), 0)
+        self.assertEqual(self.session.satellites, ())
+        first = GSV.replace("2,1,05", "3,1,09")
+        second = "GPGSV,3,2,09,05,01,000,21,06,02,001,24,07,03,002,34,08,04,003,31"
+        last = "GPGSV,3,3,09,09,01,000,45"
+        self.session.feed(packet(first, second, second, last), 1)
+        self.assertEqual(self.session.satellites, ())
+        self.session.feed(packet(first, second, last), 2)
+        self.assertEqual(len(self.session.satellites), 9)
+
+    def test_epoch_boundaries_are_independent_of_packet_arrival(self) -> None:
+        self.session.feed(packet(RMC, GGA, RMC.replace("19.10", "19.60")), 0)
+        self.assertIsNone(self.session.readout)
+        before = self.session.track[-1]
+        self.session.feed(packet(RMC.replace("19.10", "21.60")), 0)
+        self.assertNotEqual(self.session.track[-1].segment, before.segment)
+        self.assertIsNone(self.session.rate)
+
+    def test_signal_ids_do_not_mix_pages_or_count_a_satellite_twice(self) -> None:
+        self.session.feed(packet(GSV + ",1", TAIL + ",5"), 0)
+        self.assertEqual(self.session.satellites, ())
+        self.session.feed(packet(TAIL + ",1"), 0.1)
+        self.assertEqual(len(self.session.satellites), 5)
+        self.session.feed(packet("GPGSV,1,1,02,01,40,083,35,06,20,231,46,5"), 1)
+        self.assertEqual(len(self.session.satellites), 6)
+        self.assertEqual(self.session.strength, (49 + 46 + 42 + 41) / 4)
+        self.session.expire(3.1)
+        self.assertEqual([s.number for s in self.session.satellites], [1, 6])
+        self.assertIsNone(self.session.strength)
+
+    def test_supported_update_rates_in_batches_across_midnight(self) -> None:
+        start = datetime(2026, 12, 31, 23, 59, 59, tzinfo=UTC)
+        for rate in (1, 10, 18):
+            session = Session()
+            bodies = []
+            for i in range(4 * rate + 1):
+                t = start + timedelta(seconds=i / rate)
+                body = RMC.replace("123519.10", f"{t:%H%M%S.%f}")
+                bodies.append(body.replace("230394", f"{t:%d%m%y}"))
+            packet_bytes = packet(*bodies)
+            for i in range(0, len(packet_bytes), 217):
+                session.feed(packet_bytes[i : i + 217], i / 10000)
+            self.assertEqual(len(session.track), len(bodies))
+            self.assertEqual(session.stream.rejected, 0)
+            self.assertEqual(session.track[-1].fix.utc, start + timedelta(seconds=4))
+            self.assertAlmostEqual(session.rate or 0, rate, places=4)
+            self.assertEqual(session.track[-1].segment, 0)
+
     def test_sparse_geometry_does_not_leak_into_other_epochs(self) -> None:
         self.session.feed(packet(RMC, GGA, GSA), 0)
         self.assertIsNotNone(self.session.fix)
@@ -155,6 +212,24 @@ class SessionTests(unittest.TestCase):
             session.track[-1].fix.utc - session.track[-2].fix.utc,
             timedelta(milliseconds=100),
         )
+
+    def test_gpx_rounding_keeps_longitudes_in_range_and_decimal_altitudes(self) -> None:
+        edge = Fix(
+            datetime(2026, 1, 1, 0, 0, 0, 123456, tzinfo=UTC),
+            -90,
+            179.999999999,
+            None,
+            None,
+        )
+        self.session.observe([edge], 0)
+        point = replace(self.session.track[0], altitude=0.00001)
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "edge.gpx"
+            save_track(path, (point,))
+            data = path.read_text()
+            self.assertIn('lon="-180.00000000"', data)
+            self.assertIn("<ele>0.00001</ele>", data)
+            self.assertIn("00:00:00.123456Z", data)
 
     def test_private_gpx_has_utc_and_does_not_draw_across_gaps(self) -> None:
         with TemporaryDirectory() as folder:

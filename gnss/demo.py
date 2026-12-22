@@ -37,8 +37,8 @@ def _sample(index: int, *, include_sky: bool = False) -> list[Message]:
     speed = math.hypot(dx, dy) * math.tau / 74 * 3.6
     fix = Fix(
         utc,
-        35 + north / 111195,
-        139 + east / 91086,
+        35.68136 + north / 111195,
+        139.76544 + east / 90323,
         speed,
         math.degrees(math.atan2(dx, dy)) % 360,
     )

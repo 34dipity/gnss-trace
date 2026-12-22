@@ -2,6 +2,7 @@ from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
+from decimal import Decimal
 from math import cos, radians
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -55,12 +56,18 @@ class Session:
         self.stream: Stream = Stream()
         self.track: deque[Point] = deque(maxlen=capacity)
         self._epochs: deque[datetime] = deque(maxlen=21)
-        self._pages: dict[str, tuple[float, Part]] = {}
-        self._sky: dict[str, tuple[float, tuple[Satellite, ...]]] = {}
+        self._pages: dict[tuple[str, str], tuple[float, Part]] = {}
+        self._sky: dict[tuple[str, str], tuple[float, tuple[Satellite, ...]]] = {}
 
     @property
     def satellites(self) -> tuple[Satellite, ...]:
-        return tuple(s for _, group in self._sky.values() for s in group)
+        best: dict[tuple[str, int], Satellite] = {}
+        for _, group in self._sky.values():
+            for sat in group:
+                key = sat.system, sat.number
+                if key not in best or (sat.signal or 0) > (best[key].signal or 0):
+                    best[key] = sat
+        return tuple(best.values())
 
     @property
     def partial_sky(self) -> bool:
@@ -150,7 +157,8 @@ class Session:
         self.track.append(Point(fix, self._segment, geo.altitude if geo else None))
 
     def _assemble(self, part: Part, now: float) -> None:
-        previous = self._pages.pop(part.system, None)
+        key = part.system, part.signal_id
+        previous = self._pages.pop(key, None)
         if part.page > 1:
             if not previous:
                 return
@@ -159,9 +167,9 @@ class Session:
                 return
             part = replace(part, satellites=prior.satellites + part.satellites)
         if part.page < part.pages:
-            self._pages[part.system] = (now, part)
+            self._pages[key] = (now, part)
         elif len({s.number for s in part.satellites}) == part.count:
-            self._sky[part.system] = (now, part.satellites)
+            self._sky[key] = (now, part.satellites)
 
     def _lose_fix(self) -> None:
         if self.fix is not None:
@@ -214,13 +222,14 @@ def save_track(path: Path, points: Sequence[Point]) -> None:
             segment = XML.SubElement(track, "trkseg")
             previous = point.segment
         fix = point.fix
-        lon = fix.longitude if fix.longitude < 180 else -180.0
-        item = XML.SubElement(
-            segment, "trkpt", lat=f"{fix.latitude:.8f}", lon=f"{lon:.8f}"
-        )
+        lon = f"{fix.longitude:.8f}"
+        if lon == "180.00000000":
+            lon = "-180.00000000"
+        item = XML.SubElement(segment, "trkpt", lat=f"{fix.latitude:.8f}", lon=lon)
         if point.altitude is not None:
-            XML.SubElement(item, "ele").text = str(point.altitude)
-        iso = fix.utc.isoformat(timespec="milliseconds")
+            XML.SubElement(item, "ele").text = format(Decimal(str(point.altitude)), "f")
+        unit = "microseconds" if fix.utc.microsecond % 1000 else "milliseconds"
+        iso = fix.utc.isoformat(timespec=unit)
         XML.SubElement(item, "time").text = iso.replace("+00:00", "Z")
     with NamedTemporaryFile(dir=path.parent) as output:
         XML.ElementTree(root).write(output, encoding="utf-8", xml_declaration=True)

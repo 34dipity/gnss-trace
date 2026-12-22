@@ -6,11 +6,11 @@ from collections.abc import Sequence
 import cairo
 
 from gnss.nmea import Fix, Satellite
-from gnss.session import Point, offset
+from gnss.session import Point
+from gnss.viewport import LAT_LIMIT, XY, Scatter, Viewport
 
 BLACK = (0.0, 0.0, 0.0)
 WHITE = (1.0, 1.0, 1.0)
-type XY = tuple[float, float]
 
 
 def polar(azimuth: float, elevation: float) -> XY:
@@ -191,6 +191,57 @@ def draw_signals[S: cairo.Surface](
         _text(cr, satellite_id(sat), x, base + font, font * 0.88)
 
 
+def _scale[S: cairo.Surface](
+    cr: cairo.Context[S],
+    width: int,
+    height: int,
+    font: float,
+    step: float,
+    pixels: float,
+) -> None:
+    _text(cr, "N", width - 1.25 * font, 1.25 * font, font, reverse=True)
+    baseline = height - font
+    cr.set_source_rgb(*WHITE)
+    cr.rectangle(3, baseline - font * 1.2, pixels + 6.7 * font, 1.9 * font)
+    cr.fill()
+    cr.set_source_rgb(*BLACK)
+    cr.set_line_width(2)
+    cr.move_to(font, baseline - 5)
+    cr.line_to(font, baseline)
+    cr.line_to(font + pixels, baseline)
+    cr.line_to(font + pixels, baseline - 5)
+    cr.stroke()
+    label = f"{step:g} m" if step < 1000 else f"{step / 1000:g} km"
+    _text(cr, label, pixels + 3.7 * font, baseline - 3, font)
+
+
+def _grid[S: cairo.Surface](
+    cr: cairo.Context[S], width: int, height: int, spacing: float, view: Viewport
+) -> None:
+    cr.set_source_rgb(*BLACK)
+    cr.set_line_width(1)
+    cx, cy = view.center or (0, 0)
+    left, top = width / 2 - cx / view.unit, height / 2 - cy / view.unit
+    for i in range(math.ceil(width / spacing)):
+        for j in range(math.ceil(height / spacing)):
+            x = math.floor(left % spacing + i * spacing) + 0.5
+            y = math.floor(top % spacing + j * spacing) + 0.5
+            cr.move_to(x - 2.5, y)
+            cr.line_to(x + 2.5, y)
+            cr.move_to(x, y - 2.5)
+            cr.line_to(x, y + 2.5)
+    cr.stroke()
+
+
+def _outline[S: cairo.Surface](cr: cairo.Context[S], thickness: float) -> None:
+    cr.set_source_rgb(*WHITE)
+    cr.set_line_width(thickness + 4)
+    cr.stroke_preserve()
+    cr.set_source_rgb(*BLACK)
+    cr.set_line_width(thickness)
+    cr.stroke()
+
+
 def draw_track[S: cairo.Surface](
     cr: cairo.Context[S],
     width: int,
@@ -199,69 +250,74 @@ def draw_track[S: cairo.Surface](
     points: Sequence[Point],
     mark: Fix | None,
     live: bool,
+    view: Viewport,
+    surface: cairo.ImageSurface | None,
+    *,
+    stationary: bool,
+    cloud: Scatter | None,
 ) -> None:
-    cr.set_source_rgb(*BLACK)
+    cr.set_source_rgb(*WHITE)
     cr.paint()
     if not points:
-        _text(cr, "No track yet", width / 2, height / 2, font, reverse=True)
+        _text(cr, "No track yet", width / 2, height / 2, font)
         return
-    origin = mark or points[0].fix
-    data = [(p.segment, *offset(origin, p.fix)) for p in points]
-    xs = [0.0, *(x for _, x, _ in data)]
-    ys = [0.0, *(y for _, _, y in data)]
-    center = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
-    dx, dy = max(xs) - min(xs), max(ys) - min(ys)
-    plot_w = max(1.0, width - 4 * font)
-    plot_h = max(1.0, height - 6 * font)
-    pixel = max(dx / plot_w, dy / plot_h, 2 / plot_h)
-    step = grid_step(pixel * min(plot_w, plot_h))
-    spacing = step / pixel
-    cx = width / 2 - center[0] / pixel
-    cy = height / 2 + center[1] / pixel
-
-    cr.set_source_rgb(*WHITE)
-    cr.set_line_width(1)
-    for i in range(math.ceil(width / spacing)):
-        for j in range(math.ceil(height / spacing)):
-            x = math.floor(cx % spacing + i * spacing) + 0.5
-            y = math.floor(cy % spacing + j * spacing) + 0.5
-            cr.move_to(x - 2.5, y)
-            cr.line_to(x + 2.5, y)
-            cr.move_to(x, y - 2.5)
-            cr.line_to(x, y + 2.5)
-    cr.stroke()
-    cr.set_line_width(2.5)
+    if abs(points[-1].fix.latitude) > LAT_LIMIT or view.center is None:
+        _text(cr, "Outside the map projection", width / 2, height / 2, font)
+        return
+    step = grid_step(view.meters_per_pixel * min(width * 0.7, height))
+    spacing = step / view.meters_per_pixel
+    if surface is None:
+        _grid(cr, width, height, spacing, view)
+    else:
+        cr.set_source_surface(surface, 0, 0)
+        cr.paint()
+    cr.save()
+    cr.translate(width / 2, height / 2)
     cr.set_line_join(cairo.LINE_JOIN_ROUND)
-    previous = -1
-    for segment, east, north in data:
-        px, py = cx + east / pixel, cy - north / pixel
-        if segment != previous:
-            cr.move_to(px, py)
-            previous = segment
+    cr.set_line_cap(cairo.LINE_CAP_ROUND)
+    previous: int | None = None
+    for point in points:
+        fix = point.fix
+        if abs(fix.latitude) > LAT_LIMIT:
+            previous = None
+            continue
+        x, y = view.xy(fix.latitude, fix.longitude)
+        if stationary:
+            if point.segment == points[-1].segment:
+                cr.move_to(x, y)
+                cr.line_to(x, y)
+        elif previous == point.segment:
+            cr.line_to(x, y)
         else:
-            cr.line_to(px, py)
-    cr.stroke()
-
-    cr.set_source_rgb(*BLACK)
-    cr.rectangle(cx - 5, cy - 5, 10, 10)
-    cr.fill_preserve()
-    cr.set_source_rgb(*WHITE)
-    cr.stroke()
+            cr.move_to(x, y)
+        previous = point.segment
+    _outline(cr, 3.5)
+    if cloud and abs(cloud.latitude) <= LAT_LIMIT:
+        x, y = view.xy(cloud.latitude, cloud.longitude)
+        radius = cloud.radius / view.meters_per_pixel
+        cr.new_sub_path()
+        cr.arc(x, y, radius, 0, math.tau)
+        cr.set_dash([5, 5])
+        _outline(cr, 1.8)
+        cr.set_dash([])
+        cr.move_to(x - 6, y)
+        cr.line_to(x + 6, y)
+        cr.move_to(x, y - 6)
+        cr.line_to(x, y + 6)
+        _outline(cr, 2)
+    origin = mark or (None if stationary else points[0].fix)
+    if origin and abs(origin.latitude) <= LAT_LIMIT:
+        x, y = view.xy(origin.latitude, origin.longitude)
+        cr.rectangle(x - 5, y - 5, 10, 10)
+        _outline(cr, 2.5)
     if live:
-        _, east, north = data[-1]
-        px, py = cx + east / pixel, cy - north / pixel
-        cr.set_source_rgb(*BLACK)
-        _circle(cr, px, py, 10, fill=True)
+        current = points[-1].fix
+        x, y = view.xy(current.latitude, current.longitude)
         cr.set_source_rgb(*WHITE)
-        _circle(cr, px, py, 9, fill=False)
-        _circle(cr, px, py, 4, fill=True)
-    _text(cr, "N", width / 2, 1.2 * font, font, reverse=True)
-    baseline = height - font * 1.35
-    cr.set_line_width(1.5)
-    cr.move_to(font, baseline - 5)
-    cr.line_to(font, baseline)
-    cr.line_to(font + spacing, baseline)
-    cr.line_to(font + spacing, baseline - 5)
-    cr.stroke()
-    label = f"{step:g} m" if step < 1000 else f"{step / 1000:g} km"
-    _text(cr, label, spacing + 3.4 * font, baseline - 3, font, reverse=True)
+        _circle(cr, x, y, 12, fill=True)
+        cr.set_source_rgb(*BLACK)
+        cr.set_line_width(3)
+        _circle(cr, x, y, 9, fill=False)
+        _circle(cr, x, y, 4, fill=True)
+    cr.restore()
+    _scale(cr, width, height, font, step, spacing)

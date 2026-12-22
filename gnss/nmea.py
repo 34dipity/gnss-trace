@@ -49,6 +49,7 @@ class Part:
     page: int
     count: int
     satellites: tuple[Satellite, ...]
+    signal_id: str = ""
 
 
 type Message = Fix | Geometry | Lost | Active | Part
@@ -69,15 +70,27 @@ def _decimal(field: str, low: float, high: float) -> float:
     return value
 
 
+def valid_angle(degrees: int, minutes: int, scale: int, limit: int) -> bool:
+    return (
+        0 <= degrees <= limit
+        and 0 <= minutes < 60 * scale
+        and (degrees < limit or minutes == 0)
+    )
+
+
 def _coordinate(field: str, hemisphere: str, *, latitude: bool) -> float:
     width, limit, directions = (2, 90, ("N", "S")) if latitude else (3, 180, ("E", "W"))
-    if hemisphere not in directions or len(field.split(".")[0]) != width + 2:
+    if hemisphere not in directions or not re.fullmatch(
+        rf"\d{{{width + 2}}}(?:\.\d+)?", field
+    ):
         raise ValueError
-    minutes = _decimal(field[width:], 0, 60)
-    degrees = _integer(field[:width], 0, limit)
-    if minutes >= 60 or (degrees == limit and minutes != 0):
+    whole, _, fraction = field[width:].partition(".")
+    degrees = int(field[:width])
+    minutes = int(whole + fraction)
+    scale: int = 10 ** len(fraction)
+    if not valid_angle(degrees, minutes, scale, limit):
         raise ValueError
-    value = degrees + minutes / 60
+    value = (degrees * 60 * scale + minutes) / (60 * scale)
     return -value if hemisphere == directions[1] else value
 
 
@@ -90,10 +103,13 @@ def _clock(field: str) -> time:
 def _fix(parts: list[str]) -> Fix | Lost:
     if parts[2] == "V":
         return Lost()
-    if parts[2] != "A" or not re.fullmatch(r"\d{6}", parts[9]):
+    if len(parts) not in {12, 13, 14} or parts[2] != "A":
         raise ValueError
-    if len(parts) > 12 and parts[12] in {"N", "S", "M", "E"}:
+    mode = parts[12] if len(parts) > 12 else "A"
+    if mode in {"N", "S", "M", "E"}:
         return Lost()
+    if mode not in {"A", "D", "F", "R"} or not re.fullmatch(r"\d{6}", parts[9]):
+        raise ValueError
     day = datetime.strptime(parts[9], "%d%m%y").date()
     utc = datetime.combine(day, _clock(parts[1]), UTC)
     speed = _decimal(parts[7], 0, 2000) * 1.852 if parts[7] else None
@@ -123,15 +139,25 @@ def _geometry(parts: list[str]) -> Geometry | Lost:
     )
 
 
+def page_count(count: int) -> int:
+    return max(1, (count + 3) // 4)
+
+
+def page_size(count: int, page: int) -> int:
+    return min(4, count - (page - 1) * 4)
+
+
 def _sky(system: str, fields: list[str]) -> Part:
     pages = _integer(fields[1], 1, 9)
     page = _integer(fields[2], 1, pages)
     count = _integer(fields[3], 0, 36)
-    if pages != max(1, (count + 3) // 4):
+    if pages != page_count(count):
         raise ValueError
-    size = min(4, count - (page - 1) * 4)
+    size = page_size(count, page)
     end = 4 + size * 4
     if len(fields) not in {end, end + 1}:
+        raise ValueError
+    if len(fields) > end and not re.fullmatch(r"[0-9A-F]?", fields[end]):
         raise ValueError
     satellites = []
     for index in range(4, end, 4):
@@ -145,14 +171,17 @@ def _sky(system: str, fields: list[str]) -> Part:
                 _integer(signal, 0, 99) if signal else None,
             )
         )
-    return Part(system, pages, page, count, tuple(satellites))
+    signal_id = fields[end] if len(fields) > end else ""
+    return Part(system, pages, page, count, tuple(satellites), signal_id)
 
 
 def _parse(line: bytes) -> Message | None:
     if not re.fullmatch(rb"\$[A-Z]{5}(?:,[^*\r\n]*)?\*[0-9a-fA-F]{2}", line):
         raise ValueError
     body = line[1:-3]
-    if reduce(xor, body) != int(line[-2:], 16):
+    if not all(32 <= b <= 126 for b in body):
+        raise ValueError
+    if reduce(xor, body, 0) != int(line[-2:], 16):
         raise ValueError
     fields = body.decode("ascii").split(",")
     system, kind = fields[0][:2], fields[0][2:]
@@ -164,8 +193,13 @@ def _parse(line: bytes) -> Message | None:
         case "GGA":
             return _geometry(fields)
         case "GSA":
-            if len(fields) < 18 or fields[1] not in {"A", "M"}:
+            if len(fields) not in {18, 19} or fields[1] not in {"A", "M"}:
                 raise ValueError
+            for dop in fields[15:18]:
+                if dop:
+                    _decimal(dop, 0, 999)
+            if len(fields) == 19 and fields[18]:
+                _integer(fields[18], 1, 6)
             return Active(
                 _integer(fields[2], 1, 3),
                 tuple(_integer(n, 1, 999) for n in fields[3:15] if n),

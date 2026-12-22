@@ -33,6 +33,9 @@ class Application(Gtk.Application):
         host.add_accel_group(shortcuts)
         for control, accel in (
             (view.mark_button, "<Primary>d"),
+            (view.zoom_in, "<Primary>plus"),
+            (view.zoom_in, "<Primary>equal"),
+            (view.zoom_out, "<Primary>minus"),
             (view.save_button, "<Primary>s"),
             (view.link_button, "<Primary><Shift>b"),
         ):

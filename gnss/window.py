@@ -1,16 +1,26 @@
 from __future__ import annotations
 
 import math
-from itertools import islice
 from pathlib import Path
 
 import cairo
 
+from gnss.atlas import archive_path
+from gnss.basemap import Basemap, Frame
 from gnss.demo import Demo
 from gnss.gtk import Gdk, Gtk
 from gnss.plots import draw_signals, draw_sky, draw_track, satellite_id, signal_height
 from gnss.receiver import Phase, Receiver, clock
 from gnss.session import Point, offset, save_track
+from gnss.viewport import (
+    LAT_LIMIT,
+    MAX_ZOOM,
+    MIN_ZOOM,
+    Scatter,
+    Viewport,
+    recent,
+    scatter,
+)
 
 HORIZONTAL = Gtk.Orientation.HORIZONTAL
 VERTICAL = Gtk.Orientation.VERTICAL
@@ -79,7 +89,7 @@ class Dashboard:
         self.root: Gtk.ScrolledWindow = Gtk.ScrolledWindow()
         self.root.get_style_context().add_class("trace")
         self.root.connect("size-allocate", self._resize)
-        self.body: Gtk.Box = Gtk.Box(orientation=VERTICAL, spacing=16)
+        self.body: Gtk.Box = Gtk.Box(orientation=VERTICAL, spacing=12)
         paper = Gtk.Box(orientation=VERTICAL)
         paper.get_style_context().add_class("sheet")
         paper.pack_start(self.body, True, True, 0)
@@ -147,8 +157,53 @@ class Dashboard:
         self.signals.connect("size-allocate", self._size_signals)
         self.legend: Gtk.Label = _label("")
         self.trail_note: Gtk.Label = _label("")
+        self._points: tuple[Point, ...] = ()
+        self._cloud: Scatter | None = None
+        self.view = Viewport()
+        self.map = Basemap(archive_path())
+        self.root.connect("destroy", lambda *_: self.map.close())
+        self.map_note = _label("")
+        self.map_note.set_line_wrap(True)
+        self.trail.set_can_focus(True)
+        self.trail.get_style_context().add_class("map")
+        self.trail.connect("key-press-event", self._pan_key)
+        self.drag = Gtk.GestureDrag.new(self.trail)
+        self.drag.connect("drag-begin", self._drag_start)
+        self.drag.connect("drag-update", self._drag_move)
+        self._drag = (0.0, 0.0)
+        self.map_toggle = Gtk.CheckButton.new_with_mnemonic("Offline Ma_p")
+        self.map_toggle.set_tooltip_text("Show Streets From the Local Japan Map")
+        installed = self.map.path.is_file()
+        self.map_toggle.set_active(installed)
+        self.map_toggle.set_sensitive(installed)
+        self.map_toggle.connect("toggled", lambda *_: self.refresh())
+        self.stationary = Gtk.CheckButton.new_with_mnemonic("S_tationary")
+        self.stationary.set_tooltip_text("Hold the View and Show the Spread of Fixes")
+        self.stationary.connect("toggled", self._center)
+        self.zoom_in = _button("_In", "zoom-in-symbolic", "Zoom In (Ctrl++)")
+        self.zoom_out = _button("_Out", "zoom-out-symbolic", "Zoom Out (Ctrl+-)")
+        self.center = _button("C_enter", "find-location-symbolic", "Center and Follow")
+        self.zoom_in.connect("clicked", lambda *_: self._zoom(1))
+        self.zoom_out.connect("clicked", lambda *_: self._zoom(-1))
+        self.center.connect("clicked", self._center)
+        self.tools = Gtk.Box(spacing=10)
+        self.tools.get_style_context().add_class("map-tools")
+        zoom = Gtk.Box(spacing=8)
+        for button in (self.zoom_out, self.zoom_in, self.center):
+            zoom.add(button)
+        layers = Gtk.Box(spacing=10)
+        layers.add(self.map_toggle)
+        layers.add(self.stationary)
+        self.tools.add(zoom)
+        self.tools.add(layers)
+        trail_group = Gtk.Box(orientation=VERTICAL, spacing=7)
+        trail_group.add(self.tools)
+        trail_group.pack_start(self.trail, True, True, 0)
+        self.trail_note.set_line_wrap(True)
+        trail_group.add(self.trail_note)
+        trail_group.add(self.map_note)
+        self.charts.add(trail_group)
         self.charts.add(_chart("Satellite sky", self.sky, self.legend))
-        self.charts.add(_chart("Position trail", self.trail, self.trail_note))
         self.body.pack_start(self.charts, True, True, 0)
         self.signal_row: Gtk.Box = Gtk.Box(spacing=10)
         self.signal_row.get_style_context().add_class("rule")
@@ -165,7 +220,6 @@ class Dashboard:
         self.body.add(self.position)
         self._font = 14.0
         self._width = 1024
-        self._points: tuple[Point, ...] = ()
         self.layout(1024)
         self.refresh()
 
@@ -181,8 +235,8 @@ class Dashboard:
         margin = 16 if narrow else max(28, (width - 1220) // 2)
         self.body.set_margin_start(margin)
         self.body.set_margin_end(margin)
-        self.body.set_margin_top(18)
-        self.body.set_margin_bottom(18)
+        self.body.set_margin_top(14)
+        self.body.set_margin_bottom(14)
         for group in (self.header, self.charts, self.signal_row):
             group.set_orientation(VERTICAL if narrow else HORIZONTAL)
         buttons_width = sum(
@@ -192,6 +246,11 @@ class Dashboard:
             VERTICAL if width < buttons_width + 2 * margin + 36 else HORIZONTAL,
         )
         available = width - 2 * margin
+        chart_width = available if narrow else (available - 24) / 2
+        tools_width = sum(b.get_preferred_width()[1] for b in self.tools.get_children())
+        self.tools.set_orientation(
+            VERTICAL if chart_width < tools_width + 16 else HORIZONTAL
+        )
         ideal = max(self._font * 20, available * (0.9 if narrow else 0.31))
         height = max(265, int(min(available, self._font * 24, ideal)))
         for panel in (self.sky, self.trail):
@@ -210,6 +269,39 @@ class Dashboard:
         )
         if self.signals.get_size_request()[1] != height:
             self.signals.set_size_request(-1, height)
+
+    def _center(self, _button: Gtk.Button) -> None:
+        if self._points:
+            fix = self._points[-1].fix
+            if abs(fix.latitude) <= LAT_LIMIT:
+                self.view.recenter(fix)
+        self.refresh()
+
+    def _zoom(self, steps: int) -> None:
+        self.view.zoom_by(steps)
+        self.refresh()
+
+    def _drag_start(self, _gesture: Gtk.GestureDrag, _x: float, _y: float) -> None:
+        self.trail.grab_focus()
+        self._drag = (0.0, 0.0)
+
+    def _drag_move(self, _gesture: Gtk.GestureDrag, x: float, y: float) -> None:
+        self.view.pan(x - self._drag[0], y - self._drag[1])
+        self._drag = (x, y)
+        self.refresh()
+
+    def _pan_key(self, _widget: Gtk.Widget, event: Gdk.EventKey) -> bool:
+        motion = {
+            Gdk.KEY_Left: (48, 0),
+            Gdk.KEY_Right: (-48, 0),
+            Gdk.KEY_Up: (0, 48),
+            Gdk.KEY_Down: (0, -48),
+        }
+        if event.keyval not in motion or not self.view.center:
+            return False
+        self.view.pan(*motion[event.keyval])
+        self.refresh()
+        return True
 
     def _toggle(self, _button: Gtk.Button) -> None:
         self.notice.hide()
@@ -335,13 +427,7 @@ class Dashboard:
         if not count:
             summary = "No satellite reports"
         self.legend.set_text(f"{summary}     ● Used in fix     ○ Other")
-        self._points = tuple(reversed(tuple(islice(reversed(session.track), 600))))
-        if mark:
-            self.trail_note.set_text(
-                f"□ Mark at {mark.fix.utc:%H:%M:%S} UTC     ◎ Current"
-            )
-        else:
-            self.trail_note.set_text("□ Start     ◎ Current     Last 600 fixes")
+        self._refresh_trail()
         strength = None if partial else session.strength
         reading = (
             "Waiting for satellite reports"
@@ -374,11 +460,55 @@ class Dashboard:
         self.signals.get_accessible().set_description(details or "No signals")
         self.trail.get_accessible().set_description(
             f"{position}. {len(self._points)} recent fixes. "
-            f"{self.distance.get_text()} from mark.",
+            f"{self.distance.get_text()} from mark. {self.trail_note.get_text()} "
+            f"{self.map_note.get_text()}",
         )
         self._signal_size()
         for panel in (self.sky, self.trail, self.signals):
             panel.queue_draw()
+
+    def _refresh_trail(self) -> None:
+        session = self.source.session
+        self._points = recent(session.track)
+        stationary = self.stationary.get_active()
+        self._cloud = scatter(self._points) if stationary and session.fix else None
+        mark = session.marked
+        width = self.trail.get_allocated_width()
+        height = self.trail.get_allocated_height()
+        visible = bool(self._points and abs(self._points[-1].fix.latitude) <= LAT_LIMIT)
+        if visible and width > 1 and height > 1:
+            self.view.locate(self._points[-1].fix, width, height, stationary=stationary)
+        self.zoom_in.set_sensitive(visible and self.view.zoom < MAX_ZOOM)
+        self.zoom_out.set_sensitive(visible and self.view.zoom > MIN_ZOOM)
+        self.center.set_sensitive(visible)
+        frame = None
+        if visible and self.map_toggle.get_active() and self.view.center is not None:
+            frame = Frame(
+                width,
+                height,
+                self._font,
+                self.view.zoom,
+                self.view.tiles(width, height),
+            )
+        self.map.update(frame)
+        base = "Grid" if self.map_toggle.get_sensitive() else "Grid · Map not installed"
+        self.map_note.set_text(self.map.status or base)
+        if self._cloud:
+            cloud = self._cloud
+            note = (
+                f"95% radius  {cloud.radius:.1f} m   ·   {cloud.count} fixes"
+                f"   ·   {cloud.seconds:.1f} s"
+            )
+        elif not session.fix:
+            note = "No current position"
+        elif stationary:
+            note = "Collecting fixes for the 95% radius…"
+        else:
+            start = f"□ Mark at {mark.fix.utc:%H:%M:%S} UTC" if mark else "□ Start"
+            note = f"{start}    ◎ Current    Last 60 s"
+        if not self.view.follow:
+            note += "   ·   Panned"
+        self.trail_note.set_text(note)
 
     def _draw_sky(
         self, area: Gtk.DrawingArea, cr: cairo.Context[cairo.Surface]
@@ -416,5 +546,17 @@ class Dashboard:
             self._points,
             mark.fix if mark else None,
             session.fix is not None,
+            self.view,
+            self.map.surface,
+            stationary=self.stationary.get_active(),
+            cloud=self._cloud,
         )
+        width, height = area.get_allocated_width(), area.get_allocated_height()
+        cr.set_line_width(1)
+        cr.rectangle(0.5, 0.5, width - 1, height - 1)
+        cr.stroke()
+        if area.has_visible_focus():
+            Gtk.render_focus(
+                area.get_style_context(), cr, 5, 5, width - 10, height - 10
+            )
         return True

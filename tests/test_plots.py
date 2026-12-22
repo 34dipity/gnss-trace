@@ -15,9 +15,36 @@ from gnss.plots import (
     signal_height,
 )
 from gnss.receiver import Phase
+from gnss.viewport import Viewport
 
 
 class PlotTests(unittest.TestCase):
+    def test_a_lost_fix_loses_its_ring_but_retains_the_stationary_sample(self) -> None:
+        demo = Demo()
+        demo.start(0)
+        point = demo.session.track[-1]
+        view = Viewport()
+        view.recenter(point.fix)
+        for live in (True, False):
+            with cairo.ImageSurface(cairo.FORMAT_ARGB32, 300, 200) as surface:
+                cr = cairo.Context(surface)
+                draw_track(
+                    cr,
+                    300,
+                    200,
+                    14,
+                    [point],
+                    None,
+                    live,
+                    view,
+                    None,
+                    stationary=True,
+                    cloud=None,
+                )
+                row = bytes(surface.get_data())[100 * surface.get_stride() :]
+                self.assertLess(row[150 * 4], 40)
+                self.assertEqual(row[159 * 4] < 80, live)
+
     def test_polar_projection_places_horizon_and_zenith(self) -> None:
         for azimuth, expected in [
             (0, (0, -1)),
@@ -47,7 +74,19 @@ class PlotTests(unittest.TestCase):
                 cr = cairo.Context(surface)
                 draw_sky(cr, width, 330, 14, satellites, frozenset())
                 draw_signals(cr, width, 14, satellites, frozenset())
-                draw_track(cr, width, 330, 14, (), None, False)
+                draw_track(
+                    cr,
+                    width,
+                    330,
+                    14,
+                    (),
+                    None,
+                    False,
+                    Viewport(),
+                    None,
+                    stationary=False,
+                    cloud=None,
+                )
 
     def test_demo_is_explicit_and_uses_a_separate_clock(self) -> None:
         demo = Demo()

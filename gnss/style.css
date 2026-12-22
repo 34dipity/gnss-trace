@@ -32,7 +32,7 @@
 
 .trace .rule {
     border-top: 1px solid black;
-    padding-top: 12px;
+    padding-top: 10px;
 }
 
 .trace button {
@@ -61,6 +61,33 @@
 }
 
 .trace button:focus, .trace button:hover {
+    outline: 2px solid black;
+    outline-offset: 2px;
+}
+
+.trace .map-tools button {
+    padding: 0 8px;
+}
+
+.trace .map-tools checkbutton {
+    background: white;
+    color: black;
+    min-height: 44px;
+}
+
+.trace .map-tools check {
+    background: white;
+    border: 1px solid black;
+    color: black;
+    box-shadow: none;
+}
+
+.trace .map-tools check:checked {
+    background: black;
+    color: white;
+}
+
+.trace .map-tools checkbutton:focus, .trace .map:focus {
     outline: 2px solid black;
     outline-offset: 2px;
 }

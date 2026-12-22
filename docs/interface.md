@@ -30,3 +30,24 @@ Apply the [standard shortcuts](https://developer.gnome.org/hig/reference/keyboar
 Bind both exit shortcuts to the [window action](https://docs.gtk.org/gtk3/class.ApplicationWindow.html) because each app instance has one window.
 Keep the current [text selection](https://docs.gtk.org/gtk3/method.Label.get_selection_bounds.html) stable while the receiver sends new coordinates.
 Clear the readout when the fix expires.
+
+Parse the [position report](https://help.fieldsystems.trimble.com/r780/nmea0183-messages-rmc.htm) in degrees and decimal minutes.
+Group [satellite reports](https://content.u-blox.com/sites/default/files/documents/u-blox-M10-SPG-5.21_InterfaceDescription_UBXDOC-304424225-20430.pdf#page=31) by talker and signal identifier.
+Use the strongest current reading per satellite for the signal comparison.
+Keep [exported longitudes](https://www.topografix.com/gpx/1/1/#type_longitudeType) below 180 degrees after rounding.
+
+## Position and movement
+
+Keep north at the top and use one [projection](https://proj.org/en/stable/operations/projections/webmerc.html) for the path and the [tile grid](https://maps.gsi.go.jp/development/siyou.html).
+Keep the scale fixed until the user zooms.
+Use the [standard zoom keys](https://developer.gnome.org/hig/reference/keyboard.html) and let users pan by [dragging](https://docs.gtk.org/gtk3/class.GestureDrag.html) or using the arrow keys.
+Centering the view resumes following the receiver.
+
+The [stationary mode](https://developer.gnome.org/hig/patterns/controls/buttons.html#toggle-buttons) shows the distribution of recent fixes in the current segment.
+Draw the smallest circle around the coordinate medians that holds at least 95 percent of the samples.
+Use a [rank](https://www.itl.nist.gov/div898/handbook/prc/section2/prc262.htm) so the radius corresponds to an observation.
+The radius describes scatter and gives no bound on the error relative to a surveyed point.
+
+Draw the local [map layers](https://openmaptiles.org/docs/schema/) under the path.
+Keep [OpenStreetMap attribution](https://www.openstreetmap.org/copyright) and the snapshot date visible with the map.
+Show a grid and explain why the map is unavailable.
