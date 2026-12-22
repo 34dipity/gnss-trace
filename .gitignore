@@ -3,5 +3,9 @@
 .ruff_cache/
 __pycache__/
 *.egg-info/
-*.gpx
-*.nmea
+*.[gG][pP][xX]
+*.[nN][mM][eE][aA]
+*.[nN][mM][aA]
+*.[uU][bB][xX]
+*.[pP][mM][tT][iI][lL][eE][sS]
+*.[pP][mM][tT][iI][lL][eE][sS].*

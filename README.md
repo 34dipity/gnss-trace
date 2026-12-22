@@ -1,10 +1,14 @@
 # `GNSS Trace`
 
-Watch satellite signals on Linux and compare positions from a `DG-PRO1S`.
+View satellite signals, map tracks offline, and compare clocks on Linux with a Drogger DG-PRO1S.
 
 ## Installation
 
 ```sh
+# On Linux Mint 22 or Ubuntu 24.04, install mise from https://mise.jdx.dev/getting-started.html
+sudo apt install bluez desktop-file-utils gir1.2-gtk-3.0 git librsvg2-common python3-gi python3-gi-cairo tzdata
+git clone https://github.com/P4suta/gnss-trace.git
+cd gnss-trace
 mise trust
 mise install
 mise x -- just install
@@ -13,7 +17,7 @@ mise x -- just install
 ## Usage
 
 ```sh
-"$HOME/.local/bin/gnss-trace"
+"$HOME/.local/bin/gnss-trace" --demo
 ```
 
 ## Documentation
