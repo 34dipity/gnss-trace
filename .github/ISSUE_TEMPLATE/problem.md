@@ -6,7 +6,7 @@ about: Describe an unexpected result with the demo or a receiver.
 ## Expected and actual results
 
 Describe what you expected and what you saw.
-Report security concerns privately at [GitHub Security](https://github.com/P4suta/gnss-trace/security/advisories/new).
+Report security concerns privately at [GitHub Security](https://github.com/34dipity/gnss-trace/security/advisories/new).
 
 ## Steps to reproduce
 
