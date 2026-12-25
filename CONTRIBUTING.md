@@ -25,6 +25,7 @@ mise x -- just check
 
 The tests use a virtual display and a private desktop session.
 They need neither a map nor a receiver.
+On macOS the same command runs the lint, the dependency audit, and the search for secrets, and the pull request runs the rest on Linux.
 The [verification guide](docs/README.md#development) covers proofs, mutation testing, and tests that need a map or receiver.
 
 ## Propose a change

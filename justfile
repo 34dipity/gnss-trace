@@ -8,12 +8,18 @@ python := "docker.io/library/python:3.12.16-slim-bookworm@sha256:632b142d1919e68
 default:
     @just --list
 
-lint:
+_lint-sources:
     arbitre --no-online --strict-exit .github/workflows/*.yml
     /usr/bin/python3 -m unittest tests.repository
     ruff check .
     ruff format --check .
+
+[linux]
+lint: _lint-sources
     desktop-file-validate local.gnss.Trace.desktop
+
+[macos]
+lint: _lint-sources
 
 setup:
     uv venv --python /usr/bin/python3 --system-site-packages --allow-existing .venv
@@ -25,10 +31,16 @@ typecheck: setup
 test: setup
     timeout 60s dbus-run-session --config-file=tests/session.conf -- xvfb-run -a .venv/bin/python3 -m tests.check
 
-check: lint typecheck test
-    .venv/bin/python3 -m verification.mutations --check
+_audit:
     uv audit --locked
     gitleaks dir --no-banner --redact .
+
+[linux]
+check: lint typecheck test _audit
+    .venv/bin/python3 -m verification.mutations --check
+
+[macos]
+check: lint _audit
 
 run: setup
     .venv/bin/python3 gnss_trace.py
