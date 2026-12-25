@@ -7,7 +7,7 @@ View satellite signals, map tracks offline, and compare clocks on Linux with a D
 ```sh
 # On Linux Mint 22 or Ubuntu 24.04, install mise from https://mise.jdx.dev/getting-started.html
 sudo apt install bluez desktop-file-utils gir1.2-gtk-3.0 git librsvg2-common python3-gi python3-gi-cairo tzdata
-git clone https://github.com/P4suta/gnss-trace.git
+git clone https://github.com/34dipity/gnss-trace.git
 cd gnss-trace
 mise trust
 mise install

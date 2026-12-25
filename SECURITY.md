@@ -1,6 +1,6 @@
 # Security reports
 
-Use [GitHub private vulnerability reporting](https://github.com/P4suta/gnss-trace/security/advisories/new) for suspected vulnerabilities or unexpected disclosure of location data.
+Use [GitHub private vulnerability reporting](https://github.com/34dipity/gnss-trace/security/advisories/new) for suspected vulnerabilities or unexpected disclosure of location data.
 Keep the report private while the maintainers investigate.
 
 Describe the impact, the affected commit, and the shortest steps that reproduce the problem.
